@@ -347,7 +347,8 @@ function kirimEmailBatch() {
   }
 
   Logger.log('Selesai — terkirim: ' + terkirim + ', dilewati: ' + dilewati + ', gagal: ' + gagal);
-  Logger.log('Total data: ' + DATA_PENERIMA.length + ', sisa kuota Gmail hari ini: ' + GmailApp.getRemainingDailyQuota());
+  Logger.log('Total data: ' + DATA_PENERIMA.length);
+  try { Logger.log('Sisa kuota email hari ini: ' + MailApp.getRemainingDailyQuota()); } catch (e) { /* kuota tidak tersedia di runtime ini */ }
 }
 
 // Jalankan sekali kalau ingin mengulang pengiriman dari awal.
