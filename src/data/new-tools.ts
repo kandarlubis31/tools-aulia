@@ -8,6 +8,7 @@
  * Tools diurutkan dari yang paling baru (index 0 = newest).
  */
 export const newToolHrefs: string[] = [
+  '/dev/apps-script-email',
   '/media/music-studio',
   '/pdf/ppt-to-pdf',
   '/data/chart-maker',
