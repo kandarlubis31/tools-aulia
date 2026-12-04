@@ -1,8 +1,8 @@
 /**
  * Client for the shared image-processing worker (public/workers/image-worker.js).
- * Offloads heavy per-pixel math (sharpen, …) off the main thread so the UI
- * stays responsive on low-end devices. Pixel buffers are transferred zero-copy
- * (ArrayBuffer transferable), so there is no extra copy cost.
+ * Offloads heavy per-pixel math (sharpen, quantize, …) off the main thread so
+ * the UI stays responsive on low-end devices. Pixel buffers are transferred
+ * zero-copy (ArrayBuffer transferable), so there is no extra copy cost.
  *
  * @example
  * const sharpened = await sharpenPixels(imgData.data, width, height);
@@ -47,6 +47,33 @@ function toExactBuffer(data: Uint8ClampedArray): ArrayBuffer {
     return data.buffer;
   }
   return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+}
+
+/**
+ * Quantize an RGBA buffer to a `maxColors` palette (median cut), preserving the
+ * alpha channel untouched. Used by the image compressor for PNG output, where
+ * `canvas.toBlob()` ignores the quality argument.
+ * The input buffer is transferred (detached) — do not reuse it afterwards.
+ *
+ * @example
+ * const quantized = await quantizePixels(new Uint8ClampedArray(base), w, h, 64);
+ * ctx.putImageData(new ImageData(quantized, w, h), 0, 0);
+ */
+export function quantizePixels(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  maxColors: number
+): Promise<Uint8ClampedArray> {
+  return new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    const buffer = toExactBuffer(data);
+    getWorker().postMessage(
+      { id, op: 'quantize', payload: { data: buffer, width, height, maxColors } },
+      [buffer]
+    );
+  });
 }
 
 /**

@@ -38,6 +38,17 @@ import DropZone from '../../components/DropZone.astro';
             </div>
          </div>
 
+         <div class="mb-6">
+            <label class="mb-2 block text-sm font-semibold text-matte-700 dark:text-white" for="out-format" data-i18n="label.output_format">Format Output</label>
+            <select id="out-format" class="w-full rounded-xl border border-matte-200 bg-white px-3 py-2 text-sm font-semibold text-matte-700 outline-none transition-colors focus:border-emerald-500 dark:border-surface-border dark:bg-surface-elevated dark:text-white">
+               <option value="auto" selected data-i18n="imgc.fmt_auto">Ikuti asli (auto)</option>
+               <option value="jpeg">JPG</option>
+               <option value="png">PNG</option>
+               <option value="webp">WEBP</option>
+            </select>
+            <p class="mt-2 text-xs text-matte-400" data-i18n="imgc.fmt_hint">PNG transparan yang dijadikan JPG otomatis diberi latar putih.</p>
+         </div>
+
          <div id="quality-panel" class="mb-6">
             <label class="flex justify-between text-sm font-semibold text-matte-700 dark:text-white mb-2">
                <span data-i18n="label.quality">Kualitas</span>
@@ -114,6 +125,7 @@ import DropZone from '../../components/DropZone.astro';
 
 <script>
   import { t } from '../../i18n/translations';
+  import { quantizePixels } from '../../composables/useImageWorker';
 
   // Semua binding DOM dibungkus init() — dipanggil via astro:page-load dengan
   // guard path (#14), soalnya script top-level mati begitu navigasi SPA balik.
@@ -139,6 +151,7 @@ import DropZone from '../../components/DropZone.astro';
   const qualityPanel = document.getElementById('quality-panel');
   const targetPanel = document.getElementById('target-panel');
   const targetKbInp = document.getElementById('target-kb');
+  const formatSel = document.getElementById('out-format');
 
   // Tanpa batas ukuran file: semuanya diproses di browser, tidak ada upload.
   const EXT_BY_TYPE = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -148,6 +161,9 @@ import DropZone from '../../components/DropZone.astro';
   let selectedId = null;
   let seq = 0;
   let mode = 'quality'; // 'quality' | 'target'
+  let outFormat = 'auto'; // 'auto' | 'jpeg' | 'png' | 'webp'
+  // Set sekali kalau worker gagal — biar percobaan berikutnya tak buang waktu.
+  let workerBroken = false;
   // Naik tiap kali proses batch dimulai ulang — hasil run lama dibuang.
   let runId = 0;
   let debounceTimer;
@@ -172,13 +188,34 @@ import DropZone from '../../components/DropZone.astro';
   }
 
   // PNG tetap PNG: kalau dipaksa ke JPEG, area transparan dirasterisasi jadi
-  // hitam dan alpha-nya hilang sama sekali.
+  // hitam dan alpha-nya hilang sama sekali. Pilihan user di dropdown menang.
   function outputTypeFor(file) {
+    if (outFormat === 'jpeg') return 'image/jpeg';
+    if (outFormat === 'png') return 'image/png';
+    if (outFormat === 'webp') return 'image/webp';
+
     if (file.type === 'image/png' || file.type === 'image/jpeg' || file.type === 'image/webp') {
       return file.type;
     }
     // GIF/BMP/AVIF/dll belum tentu bisa di-encode canvas → pakai JPEG.
     return 'image/jpeg';
+  }
+
+  // Kuantisasi palet di Web Worker: ini bagian terberat (median cut + map per
+  // piksel), jadi dipindah ke thread lain biar UI tidak freeze di gambar besar.
+  // Sumber tidak diubah; kalau worker tak tersedia, kerjakan di main thread.
+  async function quantizeBuffer(source, width, height, maxColors) {
+    if (!workerBroken) {
+      try {
+        // Salin dulu: buffer yang ditransfer ke worker akan terdetach.
+        return await quantizePixels(new Uint8ClampedArray(source), width, height, maxColors);
+      } catch {
+        workerBroken = true;
+      }
+    }
+    const data = new Uint8ClampedArray(source);
+    applyPalette({ data }, buildPalette(data, maxColors));
+    return data;
   }
 
   // canvas.toBlob() mengabaikan argumen quality untuk PNG, jadi ukuran file
@@ -346,6 +383,11 @@ import DropZone from '../../components/DropZone.astro';
 
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('no-2d-context');
+      // JPEG tak punya kanal alpha — tanpa latar putih, area transparan jadi hitam.
+      if (mimeType === 'image/jpeg') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       ctx.drawImage(img, 0, 0);
 
       // PNG: ambil piksel sekali, lalu tiap percobaan kuantisasi dari salinan
@@ -357,13 +399,8 @@ import DropZone from '../../components/DropZone.astro';
       const encodeAt = async (q) => {
         if (baseData) {
           if (q < 100) {
-            const work = new ImageData(
-              new Uint8ClampedArray(baseData.data),
-              canvas.width,
-              canvas.height
-            );
-            applyPalette(work, buildPalette(work.data, paletteSizeFor(q)));
-            ctx.putImageData(work, 0, 0);
+            const out = await quantizeBuffer(baseData.data, canvas.width, canvas.height, paletteSizeFor(q));
+            ctx.putImageData(new ImageData(out, canvas.width, canvas.height), 0, 0);
           } else {
             ctx.putImageData(baseData, 0, 0);
           }
@@ -406,7 +443,9 @@ import DropZone from '../../components/DropZone.astro';
       const qTxt = mode === 'target' && item.usedQuality
         ? ` <span class="text-matte-400">· q${item.usedQuality}</span>`
         : '';
-      detail = `<span>${formatBytes(item.file.size)}</span> <span class="text-matte-400">→</span> <span class="font-semibold text-matte-700 dark:text-matte-200">${formatBytes(item.blob.size)}</span> ${savingTxt}${missTxt}${qTxt}`;
+      // Format hasil bisa beda dari aslinya kalau user pilih format output lain.
+      const fmtTxt = ` <span class="text-matte-400">· ${extFor(item.blob).toUpperCase()}</span>`;
+      detail = `<span>${formatBytes(item.file.size)}</span> <span class="text-matte-400">→</span> <span class="font-semibold text-matte-700 dark:text-matte-200">${formatBytes(item.blob.size)}</span> ${savingTxt}${fmtTxt}${missTxt}${qTxt}`;
     } else {
       detail = `<span>${formatBytes(item.file.size)}</span> <span class="text-matte-400">→</span> <span class="text-matte-400">${esc(t('imgc.compressing', 'mengompres…'))}</span>`;
     }
@@ -749,6 +788,12 @@ import DropZone from '../../components/DropZone.astro';
   });
 
   targetKbInp.addEventListener('input', scheduleRun);
+
+  formatSel?.addEventListener('change', () => {
+    outFormat = formatSel.value;
+    // Format berubah = harus encode ulang semuanya, termasuk yang sudah beres.
+    scheduleRun();
+  });
 
   downloadBtn.addEventListener('click', () => {
     const item = items.find((it) => it.id === selectedId) || items[0];
