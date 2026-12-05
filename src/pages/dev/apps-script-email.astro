@@ -18,9 +18,9 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
       <h3 class="mb-4 border-b border-matte-200 pb-2 text-lg font-bold dark:border-surface-border" data-i18n="ase.section_input">Data Penerima</h3>
 
       <div class="mb-5">
-        <label for="paste-smart" class="mb-2 block text-sm font-semibold text-matte-700 dark:text-white" data-i18n="ase.smart_label">Tempel 2–3 kolom sekaligus (dari Google Sheets)</label>
+        <label for="paste-smart" class="mb-2 block text-sm font-semibold text-matte-700 dark:text-white" data-i18n="ase.smart_label">Tempel 1–3 kolom sekaligus (dari Google Sheets)</label>
         <textarea id="paste-smart" rows="3" spellcheck="false" class="w-full rounded-xl border border-matte-200 bg-white px-3 py-2 font-mono text-xs text-matte-700 outline-none transition-colors focus:border-emerald-500 dark:border-surface-border dark:bg-surface-elevated dark:text-white" placeholder="email1@gmail.com&#9;email1@instansi.go.id&#9;Nama 1"></textarea>
-        <p class="mt-2 text-xs text-matte-400" data-i18n="ase.smart_hint">Copy kolom di Sheets lalu tempel di sini — email dan nama dideteksi otomatis dari isinya.</p>
+        <p class="mt-2 text-xs text-matte-400" data-i18n="ase.smart_hint">Copy kolom di Sheets lalu tempel di sini — email dan nama dideteksi otomatis dari isinya. Bisa juga tempel satu kolom email saja.</p>
       </div>
 
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -232,10 +232,19 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
       window.showToast?.(window._tToast ? window._tToast(msg) : msg, type);
     }
 
+    // Karakter tak terlihat (zero-width space, BOM, soft hyphen) dan NBSP sering ikut
+    // terbawa saat copy dari WhatsApp/Sheets dan bikin email gagal dikenali.
+    function cleanCell(v) {
+      return String(v)
+        .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
+        .replace(/\u00A0/g, ' ')
+        .trim();
+    }
+
     // Satu baris = satu sel. Baris kosong di tengah TIDAK dibuang supaya pasangan
     // antar kolom tetap sejajar; baris yang semua kolomnya kosong dibuang di collectPairs.
     function toCells(raw) {
-      const lines = raw.split(/\r?\n/).map((s) => s.trim());
+      const lines = raw.split(/\r?\n/).map(cleanCell);
       while (lines.length && lines[0] === '') lines.shift();
       while (lines.length && lines[lines.length - 1] === '') lines.pop();
       return lines;
@@ -253,6 +262,13 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
     // Nama manusia: bukan email dan bukan nomor telepon/NIP yang kebetulan ada di kolom ke-3.
     function looksLikeName(v) {
       return Boolean(v) && !isEmail(v) && !/^[+\d][\d\s().-]{4,}$/.test(v);
+    }
+
+    // Email diambil dari teks bebas: tanda kutip, kurung, titik koma, atau sisa karakter
+    // aneh di sekelilingnya tidak lagi bikin sel dianggap bukan email.
+    function extractEmails(text) {
+      const found = String(text).match(/[^\s@<>()\[\]",;:]+@[^\s@<>()\[\]",;:]+\.[A-Za-z]{2,}/g) || [];
+      return found.map((v) => v.replace(/\.+$/, '')).filter(isEmail);
     }
 
     function resolveTarget(item, mode) {
@@ -284,22 +300,24 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
       return pairs;
     }
 
-    // Smart paste: kalau ada tab, berarti 2–3 kolom hasil copy dari Sheets.
-    // Kolom email dipisah dari kolom nama, lalu pribadi/dinas ditebak dari domain
-    // (gmail dsb), bisa ditukar manual. Baris tanpa pasangan lengkap tetap disimpan
-    // dengan sel kosong supaya posisinya tidak bergeser.
-    function applySmartPaste() {
+    // Smart paste: tempel 1–3 kolom (tab dari Sheets/Excel). Kolom email dipisah dari
+    // kolom nama, lalu pribadi/dinas ditebak dari domain (gmail dsb), bisa ditukar manual.
+    // Satu kolom email saja juga bisa: domisili domain yang menentukan kolomnya.
+    function applySmartPaste(force) {
       const raw = smartInp.value;
-      if (!raw.includes('\t')) return;
+      // Ngetik manual satu email jangan langsung dipindah — tunggu paste atau baris baru.
+      if (!force && !raw.includes('\t') && !raw.trim().includes('\n')) return;
 
-      const rows = raw.split(/\r?\n/).filter((line) => line.trim().length > 0);
+      const rows = raw.split(/\r?\n/);
       const data = [];
       for (const row of rows) {
-        const cells = row.split('\t').map((c) => c.trim());
-        if (cells.length < 2) continue;
-        const emails = cells.filter(isEmail);
+        const text = cleanCell(row);
+        if (!text) continue;
+        const cells = text.split('\t').map(cleanCell).filter(Boolean);
+        // Ambil semua email di baris ini (maks 2), walau tab-nya hilang/berubah spasi.
+        const emails = extractEmails(text).slice(0, 2);
         if (!emails.length) continue;
-        const names = cells.filter(looksLikeName);
+        const names = cells.filter((c) => looksLikeName(c) && !extractEmails(c).length);
 
         let pribadi = '';
         let dinas = '';
@@ -772,8 +790,8 @@ function resetRiwayatKirim() {
     }
 
     // --- EVENTS ---
-    smartInp.addEventListener('paste', () => setTimeout(applySmartPaste, 0));
-    smartInp.addEventListener('input', applySmartPaste);
+    smartInp.addEventListener('paste', () => setTimeout(() => applySmartPaste(true), 0));
+    smartInp.addEventListener('input', () => applySmartPaste(false));
     swapBtn.addEventListener('click', swapColumns);
 
     toggleNamaBtn.addEventListener('click', () => {
