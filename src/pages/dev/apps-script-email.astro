@@ -103,7 +103,10 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
           <input id="delay-max" type="number" min="1" max="120" step="1" value="10" inputmode="numeric" class="w-full rounded-xl border border-matte-200 bg-white px-3 py-2 text-sm font-semibold text-matte-700 outline-none transition-colors focus:border-emerald-500 dark:border-surface-border dark:bg-surface-elevated dark:text-white" />
         </div>
       </div>
-      <p class="-mt-2 mb-4 text-xs text-matte-400" data-i18n="ase.batch_hint">Jumlah email maksimal per sekali eksekusi. Contoh: 116 email ÷ 25 = 5 batch. Setelah satu batch selesai, jalankan lagi atau pasang trigger 15 menit — riwayat anti-dobel membuatnya lanjut otomatis.</p>
+      <div class="-mt-2 mb-4 space-y-1.5 rounded-xl bg-matte-50 p-3 text-xs leading-relaxed text-matte-600 dark:bg-surface-hover dark:text-matte-300">
+        <p data-i18n="ase.batch_hint">Batas per sekali eksekusi — bukan total. Contoh 113 alamat ÷ 25 = 5 kali Run. Tiap Run berhenti di 25 email, mencatat yang sudah terkirim, lalu Run berikutnya melanjutkan sisanya tanpa mengulang dari awal.</p>
+        <p data-i18n="ase.limit_hint">Batas lain dari Google: eksekusi Apps Script mati di menit ke-6 (skrip berhenti sendiri di menit ke-4), dan kuota kirim ±100 email/hari untuk Gmail gratis, ±1.500/hari untuk Google Workspace. Kalau kuota habis, skrip berhenti dengan keterangan "(kuota)" dan melanjutkan besok.</p>
+      </div>
 
       <div class="mb-4">
         <label for="subject-input" class="mb-2 block text-sm font-semibold text-matte-700 dark:text-white" data-i18n="ase.subject">Subjek email</label>
@@ -183,6 +186,7 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
     ];
     const TARGET_MODES = ['pribadi', 'dinas', 'pribadi-fallback', 'dinas-fallback'];
     const MAX_PREVIEW = 100;
+    const KUOTA_GRATIS = 100;
     const RESET_SNIPPET = `function resetRiwayatKirim() {
   PropertiesService.getScriptProperties().deleteProperty('TERKIRIM');
   Logger.log('Riwayat pengiriman dihapus.');
@@ -430,8 +434,20 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
       if (dup) lines.push(t('ase.est_duplicate', '{n} duplikat dilewati.').replace('{n}', String(dup)));
       if (missing) lines.push(t('ase.est_no_target', '{n} baris tanpa alamat tujuan untuk mode ini.').replace('{n}', String(missing)));
 
-      if (!cfg.testMode && ready > 100) {
-        lines.push(t('ase.est_quota', 'Total {total} email melebihi kuota Gmail gratis (±100/hari). Pertimbangkan akun Workspace atau bagi jadwal.').replace('{total}', String(ready)));
+      // Kuota ditampilkan selalu, bukan cuma saat lewat batas: ini yang bikin orang
+      // mengira 116 email gagal padahal cuma kena plafon harian akun gratis.
+      if (!cfg.testMode && ready > 0) {
+        const hari = Math.ceil(ready / KUOTA_GRATIS);
+        if (ready > KUOTA_GRATIS) {
+          lines.push(t('ase.est_quota', '{total} email lewat kuota Gmail gratis (±{free}/hari) — perlu {days} hari. Akun Google Workspace (±1.500/hari) bisa sekali hari.')
+            .replace('{total}', String(ready))
+            .replace('{free}', String(KUOTA_GRATIS))
+            .replace('{days}', String(hari)));
+        } else {
+          lines.push(t('ase.est_quota_ok', 'Kuota aman: {total} email masih di bawah batas Gmail gratis ±{free}/hari.')
+            .replace('{total}', String(ready))
+            .replace('{free}', String(KUOTA_GRATIS)));
+        }
       }
 
       const perBatchMax = cfg.batch * (cfg.maxMs / 1000);
@@ -472,8 +488,14 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
  * Cara pakai:
  *   1. Buka https://script.google.com → New project.
  *   2. Tempel seluruh file ini, ganti isi SUBJEK/BODY_TEMPLATE kalau perlu.
- *   3. Jalankan kirimEmailBatch() (butuh izin Gmail + trigger sekali).
- *   4. Pasang Time-driven trigger tiap 15 menit kalau ingin lanjut otomatis per batch.
+ *   3. Klik Run pada kirimEmailBatch() (butuh izin Gmail).
+ *   4. Untuk sisanya: klik Run lagi tiap batch, atau jalankan pasangTriggerOtomatis() sekali.
+ *
+ * Batas yang perlu diketahui:
+ *   - BATAS_BATCH = email per SEKALI EKSEKUSI, bukan total. Sisa dilanjutkan Run berikutnya.
+ *   - Apps Script mematikan eksekusi di menit ke-6, jadi kode berhenti sendiri di menit ke-4.
+ *   - Kuota kirim: Gmail gratis ±100/hari, Google Workspace ±1.500/hari.
+ *   - Alamat yang sudah terkirim dicatat di properti TERKIRIM, jadi tidak ada kiriman dobel.
  */
 const DATA_PENERIMA = ${JSON.stringify(data, null, 2)};
 
@@ -488,9 +510,14 @@ const KIRIM_HTML = ${cfg.html ? 'true' : 'false'};
 // pribadi | dinas | pribadi-fallback | dinas-fallback
 const TARGET_MODE = ${JSON.stringify(cfg.targetMode)};
 
-const BATAS_BATCH = ${cfg.batch};          // maksimum email per sekali eksekusi; jalankan lagi/trigger untuk lanjut
+// Maksimum email per SEKALI EKSEKUSI, bukan total. Sisa dilanjutkan Run berikutnya.
+const BATAS_BATCH = ${cfg.batch};
 const JEDA_MIN_MS = ${cfg.minMs};           // jeda acak antar email
 const JEDA_MAKS_MS = ${cfg.maxMs};
+// Berhenti rapi sebelum Apps Script memotong eksekusi (batas 6 menit).
+const BATAS_WAKTU_MS = 4 * 60 * 1000;
+
+const PROP_RIWAYAT = 'TERKIRIM';
 
 function pilihTujuan(item) {
   const pribadi = (item.pribadi || '').trim();
@@ -533,6 +560,38 @@ function isiEmail(item, tujuan) {
     .split('{{EMAIL_TUJUAN}}').join(nilai(tujuan));
 }
 
+function bacaRiwayat() {
+  try {
+    const data = JSON.parse(PropertiesService.getScriptProperties().getProperty(PROP_RIWAYAT) || '[]');
+    return new Set(Array.isArray(data) ? data : []);
+  } catch (err) {
+    Logger.log('Riwayat rusak, dianggap kosong: ' + err.message);
+    return new Set();
+  }
+}
+
+function simpanRiwayat(set) {
+  PropertiesService.getScriptProperties().setProperty(PROP_RIWAYAT, JSON.stringify(Array.from(set)));
+}
+
+function sisaKuota() {
+  try { return MailApp.getRemainingDailyQuota(); } catch (err) { return null; }
+}
+
+function jedaAcak() {
+  return JEDA_MIN_MS + Math.floor(Math.random() * Math.max(1, JEDA_MAKS_MS - JEDA_MIN_MS));
+}
+
+// Alamat unik menurut TARGET_MODE — inilah target sebenarnya, bukan jumlah baris.
+function daftarUnik() {
+  const map = {};
+  for (let i = 0; i < DATA_PENERIMA.length; i++) {
+    const alamat = pilihTujuan(DATA_PENERIMA[i]).toLowerCase();
+    if (alamat) map[alamat] = true;
+  }
+  return Object.keys(map);
+}
+
 function kirimEmailBatch() {
   if (!DATA_PENERIMA.length) {
     Logger.log('Tidak ada data penerima — tempel data di generator dulu.');
@@ -542,31 +601,34 @@ function kirimEmailBatch() {
     throw new Error('EMAIL_TEST masih kosong — isi alamat tujuan mode test dulu.');
   }
 
-  const props = PropertiesService.getScriptProperties();
-  const sudahTerkirim = new Set(JSON.parse(props.getProperty('TERKIRIM') || '[]'));
+  const mulai = Date.now();
+  const sudahTerkirim = bacaRiwayat();
+  const batas = MODE_TEST ? 1 : BATAS_BATCH;
 
   let terkirim = 0;
   let dilewati = 0;
   let gagal = 0;
-  const batas = MODE_TEST ? 1 : BATAS_BATCH;
+  let tanpaAlamat = 0;
+  let berhentiKarena = '';
 
   for (let i = 0; i < DATA_PENERIMA.length; i++) {
-    if (terkirim >= batas) break;
+    if (terkirim >= batas) { berhentiKarena = 'batch'; break; }
+    if (Date.now() - mulai >= BATAS_WAKTU_MS) { berhentiKarena = 'waktu'; break; }
+
+    const kuota = sisaKuota();
+    if (kuota !== null && kuota <= 0) { berhentiKarena = 'kuota'; break; }
 
     const item = DATA_PENERIMA[i];
     const tujuan = (MODE_TEST ? EMAIL_TEST : pilihTujuan(item)).trim();
     if (!tujuan) {
-      gagal++;
+      tanpaAlamat++;
       Logger.log('Baris ' + (i + 1) + ': tidak ada alamat tujuan untuk mode ' + TARGET_MODE + '.');
       continue;
     }
 
     // Kunci riwayat = alamat yang benar-benar dikirimi, bukan kolom dinas.
     const kunci = tujuan.toLowerCase();
-    if (!MODE_TEST && sudahTerkirim.has(kunci)) {
-      dilewati++;
-      continue;
-    }
+    if (!MODE_TEST && sudahTerkirim.has(kunci)) { dilewati++; continue; }
 
     const isi = isiEmail(item, tujuan);
 
@@ -576,31 +638,57 @@ function kirimEmailBatch() {
       } else {
         GmailApp.sendEmail(tujuan, SUBJEK, isi);
       }
-      // Riwayat hanya dicatat saat produksi, supaya mode test bisa diulang bebas.
+      // Dicatat per email, jadi aman walau eksekusi mati di tengah jalan.
       if (!MODE_TEST) {
         sudahTerkirim.add(kunci);
-        props.setProperty('TERKIRIM', JSON.stringify(Array.from(sudahTerkirim)));
+        simpanRiwayat(sudahTerkirim);
       }
       terkirim++;
     } catch (err) {
       gagal++;
-      Logger.log('Gagal baris ' + (i + 1) + ': ' + err.message);
+      Logger.log('Gagal baris ' + (i + 1) + ' (' + tujuan + '): ' + err.message);
     }
 
-    // Jeda acak biar tidak menembak server berturut-turut.
-    const jeda = JEDA_MIN_MS + Math.floor(Math.random() * Math.max(1, JEDA_MAKS_MS - JEDA_MIN_MS));
-    Utilities.sleep(jeda);
+    // Jeda acak biar tidak menembak server berturut-turut — kecuali email terakhir.
+    if (terkirim + gagal < batas) Utilities.sleep(jedaAcak());
   }
 
-  Logger.log('Selesai — terkirim: ' + terkirim + ', dilewati: ' + dilewati + ', gagal: ' + gagal);
-  Logger.log('Total data: ' + DATA_PENERIMA.length);
-  try { Logger.log('Sisa kuota email hari ini: ' + MailApp.getRemainingDailyQuota()); } catch (e) { /* kuota tidak tersedia di runtime ini */ }
+  const unik = daftarUnik().length;
+  Logger.log('Selesai' + (berhentiKarena ? ' (' + berhentiKarena + ')' : '') +
+    ' — terkirim: ' + terkirim + ', dilewati: ' + dilewati + ', gagal: ' + gagal + ', tanpa alamat: ' + tanpaAlamat);
+  Logger.log('Progres riwayat: ' + sudahTerkirim.size + ' dari ' + unik + ' alamat unik (' + DATA_PENERIMA.length + ' baris).');
+  const sisa = sisaKuota();
+  if (sisa !== null) Logger.log('Sisa kuota email hari ini: ' + sisa);
+  if (sudahTerkirim.size < unik) {
+    Logger.log('Masih ada ' + (unik - sudahTerkirim.size) + ' alamat. Jalankan lagi atau pasangTriggerOtomatis().');
+  } else {
+    Logger.log('Semua alamat unik sudah terkirim.');
+  }
+}
+
+// Jalankan sekali: skrip lanjut otomatis tiap 15 menit sampai semua alamat terkirim.
+function pasangTriggerOtomatis() {
+  hapusTriggerOtomatis();
+  ScriptApp.newTrigger('kirimEmailBatch').timeBased().everyMinutes(15).create();
+  Logger.log('Trigger 15 menit dipasang — batch berikutnya jalan otomatis.');
+}
+
+function hapusTriggerOtomatis() {
+  const triggers = ScriptApp.getProjectTriggers();
+  let dihapus = 0;
+  for (let i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'kirimEmailBatch') {
+      ScriptApp.deleteTrigger(triggers[i]);
+      dihapus++;
+    }
+  }
+  Logger.log(dihapus ? 'Menghapus ' + dihapus + ' trigger lama.' : 'Tidak ada trigger untuk dihapus.');
 }
 
 // Jalankan sekali kalau ingin mengulang pengiriman dari awal.
 function resetRiwayatKirim() {
-  PropertiesService.getScriptProperties().deleteProperty('TERKIRIM');
-  Logger.log('Riwayat pengiriman dihapus.');
+  PropertiesService.getScriptProperties().deleteProperty(PROP_RIWAYAT);
+  Logger.log('Riwayat pengiriman dihapus — kiriman berikutnya mulai dari awal.');
 }
 `;
     }
