@@ -77,6 +77,7 @@ export const translations: Record<string, { id: string; en: string }> = {
   'footer.network_tools': { id: 'Network Tools', en: 'Network Tools' },
   'footer.popular': { id: 'Tools Populer', en: 'Popular Tools' },
   'footer.support': { id: 'Bantuan', en: 'Support' },
+  'footer.new_tools': { id: 'Tools Baru', en: 'New Tools' },
   'footer.changelog': { id: 'Changelog', en: 'Changelog' },
   'footer.rss': { id: 'RSS Feed', en: 'RSS Feed' },
 
@@ -105,6 +106,15 @@ export const translations: Record<string, { id: string; en: string }> = {
   'index.random': { id: 'Random Tool', en: 'Random Tool' },
   'index.new_title': { id: 'Baru Ditambahkan', en: 'Newly Added' },
   'index.new_badge': { id: 'Baru', en: 'New' },
+  'index.new_all': { id: 'Lihat semua', en: 'View all' },
+
+  // --- HALAMAN /new (tools baru) ---
+  'new.title': { id: 'Tools Baru', en: 'New Tools' },
+  'new.desc': { id: 'Semua tool yang baru ditambahkan, terbaru di atas, lengkap dengan tanggal rilis.', en: 'Every tool recently added, newest first, with release dates.' },
+  'new.count': { id: 'tool baru', en: 'new tools' },
+  'new.since': { id: 'dirilis sejak', en: 'released since' },
+  'new.latest': { id: 'Terbaru', en: 'Latest' },
+  'new.see_all': { id: 'Lihat Semua Tools', en: 'See all tools' },
   'index.tools_count_label': { id: 'Tools', en: 'Tools' },
   'index.categories_count_label': { id: 'Kategori', en: 'Categories' },
   'index.client_side_label': { id: 'Client-Side', en: 'Client-Side' },
