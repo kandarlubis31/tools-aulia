@@ -1,0 +1,242 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import ToolPageHeader from '../../components/ToolPageHeader.astro';
+---
+<BaseLayout pageTitle="Cek Login Massal" description="Rakit skrip cek login banyak akun sekaligus untuk helpdesk: URL login custom, dd/format body sendiri, jeda aman, hasil CSV. 100% di browser.">
+  <ToolPageHeader
+    title="Cek Login Massal"
+    titleKey="header.login_check"
+    desc="Rakit skrip cek login banyak akun sekaligus — buat helpdesk, bukan klik satu-satu"
+    descKey="header.login_check_desc"
+    icon='<path d="M14 7h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h6"/><path d="M9 3l3 4 3-4"/><circle cx="12" cy="14" r="2"/>'
+  />
+
+  <!-- Batas jelas pemakaian: ini alat operasional, bukan alat jebol akun. -->
+  <div class="card-base p-4 mb-6 border-l-4 border-amber-400">
+    <p class="text-sm text-matte-700 dark:text-matte-200 leading-relaxed">
+      <strong data-i18n="lc.notice_title">Untuk akun &amp; layanan milikmu sendiri.</strong>
+      <span data-i18n="lc.notice_body">Alat ini mengecek “password yang dikirim user ini masih bisa login atau tidak” — pekerjaan rutin helpdesk. Jangan arahkan ke layanan pihak lain: itu percobaan akses tidak sah dan melanggar ToS mereka. Skrip hasilnya selalu berurutan dengan jeda dan berhenti sendiri kalau server membalas 429/503.</span>
+    </p>
+  </div>
+
+  <div class="space-y-6">
+    <!-- 1. Target login -->
+    <section class="card-base p-5">
+      <h2 class="text-sm font-semibold text-matte-900 dark:text-white mb-4" data-i18n="lc.section_target">Target Login</h2>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-matte-500 mb-1" for="lc-url" data-i18n="lc.url">URL login (endpoint yang memproses email + password)</label>
+          <input id="lc-url" type="url" class="input-field text-sm w-full" placeholder="https://app.domainmu.id/api/login" spellcheck="false" autocomplete="off" />
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-matte-500 mb-1" for="lc-format" data-i18n="lc.format">Format body</label>
+            <select id="lc-format" class="input-field text-sm w-full">
+              <option value="json" data-i18n="lc.format_json">JSON (application/json)</option>
+              <option value="form" data-i18n="lc.format_form">Form (x-www-form-urlencoded)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-matte-500 mb-1" for="lc-delay" data-i18n="lc.delay">Jeda antar akun (ms)</label>
+            <input id="lc-delay" type="number" min="500" step="100" value="1200" class="input-field text-sm w-full" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-matte-500 mb-1" for="lc-user-field" data-i18n="lc.user_field">Nama field username</label>
+            <input id="lc-user-field" type="text" value="email" class="input-field text-sm w-full" spellcheck="false" autocomplete="off" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-matte-500 mb-1" for="lc-pass-field" data-i18n="lc.pass_field">Nama field password</label>
+            <input id="lc-pass-field" type="text" value="password" class="input-field text-sm w-full" spellcheck="false" autocomplete="off" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-matte-500 mb-1" for="lc-extra" data-i18n="lc.extra">Field tambahan (JSON, opsional)</label>
+          <input id="lc-extra" type="text" class="input-field text-sm w-full" placeholder='{"remember": true}' spellcheck="false" autocomplete="off" />
+          <p id="lc-extra-error" class="text-xs text-red-500 mt-1 hidden"></p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-matte-500 mb-1" for="lc-mode" data-i18n="lc.mode">Penentu sukses</label>
+            <select id="lc-mode" class="input-field text-sm w-full">
+              <option value="status" data-i18n="lc.mode_status">HTTP 2xx/3xx = sukses</option>
+              <option value="contains" data-i18n="lc.mode_contains">2xx/3xx + body berisi teks</option>
+              <option value="not-contains" data-i18n="lc.mode_not_contains">2xx/3xx + body TIDAK berisi teks</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-matte-500 mb-1" for="lc-text" data-i18n="lc.mode_text">Teks penanda (untuk 2 mode terakhir)</label>
+            <input id="lc-text" type="text" class="input-field text-sm w-full" placeholder="invalid credentials" spellcheck="false" autocomplete="off" />
+          </div>
+        </div>
+
+        <p class="text-xs text-matte-400 leading-relaxed" data-i18n="lc.mode_hint">Banyak aplikasi membalas HTTP 200 walau login gagal, jadi mode “body berisi/ tidak berisi teks” lebih akurat. Contoh: isi “invalid credentials” pada mode “TIDAK berisi” → baris dianggap sukses kalau pesan error itu tidak muncul.</p>
+      </div>
+    </section>
+
+    <!-- 2. Daftar akun -->
+    <section class="card-base p-5">
+      <div class="flex items-center justify-between gap-3 mb-2">
+        <h2 class="text-sm font-semibold text-matte-900 dark:text-white" data-i18n="lc.section_accounts">Daftar Akun</h2>
+        <p id="lc-summary" class="text-xs text-matte-500">0 akun</p>
+      </div>
+
+      <textarea id="lc-accounts" rows="8" class="input-field text-sm w-full font-mono" placeholder="budi@domainmu.id:rahasia123&#10;siti@domainmu.id:password456" spellcheck="false"></textarea>
+      <p class="text-xs text-matte-400 mt-1.5 leading-relaxed" data-i18n="lc.accounts_hint">Satu akun per baris: <code>email:password</code>. Bisa juga <code>|</code>, <code>;</code>, atau tempel dua kolom langsung dari spreadsheet (dipisah TAB). Password boleh mengandung titik-dua — pemisah hanya diambil yang pertama.</p>
+    </section>
+
+    <!-- 3. Skrip -->
+    <section class="card-base p-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <h2 class="text-sm font-semibold text-matte-900 dark:text-white" data-i18n="lc.section_script">Skrip Siap Jalan</h2>
+        <div class="flex items-center gap-2">
+          <select id="lc-target" class="input-field text-xs py-1.5">
+            <option value="node">Node.js (.mjs)</option>
+            <option value="gas">Google Apps Script</option>
+          </select>
+          <button id="lc-copy" class="btn-secondary text-xs" data-i18n="btn.copy_emoji">Copy</button>
+          <button id="lc-download" class="btn-primary text-xs" data-i18n="lc.download">Download</button>
+        </div>
+      </div>
+
+      <pre id="lc-output" class="bg-matte-900 text-green-400 rounded-lg p-3 max-h-[28rem] overflow-auto text-xs font-mono whitespace-pre">Buka halaman ini dengan JavaScript aktif.</pre>
+
+      <div class="mt-3 text-xs text-matte-400 leading-relaxed space-y-1">
+        <p data-i18n="lc.note_browser">Kenapa skrip, bukan tombol “Cek” di halaman ini? Situs ini 100% statis di browser, dan hasil request login ke domain lain tidak boleh dibaca browser (CORS). Skrip menjalankan pengecekan dari mesinmu sendiri, jadi hasilnya bisa dibaca utuh.</p>
+        <p id="lc-note-target" class="hidden"></p>
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<script>
+import {
+  parseAccounts,
+  parseExtraFields,
+  buildNodeScript,
+  buildAppsScript,
+  effectiveDelay,
+  DEFAULT_DELAY_MS,
+  MIN_DELAY_MS,
+} from '../../lib/login-check-script';
+import type { LoginCheckConfig, SuccessMode, BodyFormat } from '../../lib/login-check-script';
+import { t } from '../../i18n/translations';
+
+const toast = (msg: string, type: 'success' | 'error' | 'info' = 'success') =>
+  window.showToast?.(window._tToast ? window._tToast(msg) : msg, type);
+
+let __lcRender: (() => void) | null = null;
+window.addEventListener('langchange', () => { __lcRender?.(); });
+
+function tpl(key: string, fallback: string, vars: Record<string, string | number> = {}): string {
+  let s = t(key, fallback) as string;
+  for (const [k, v] of Object.entries(vars)) s = s.split('{' + k + '}').join(String(v));
+  return s;
+}
+
+function init() {
+  const urlEl = document.getElementById('lc-url') as HTMLInputElement;
+  const formatEl = document.getElementById('lc-format') as HTMLSelectElement;
+  const delayEl = document.getElementById('lc-delay') as HTMLInputElement;
+  const userFieldEl = document.getElementById('lc-user-field') as HTMLInputElement;
+  const passFieldEl = document.getElementById('lc-pass-field') as HTMLInputElement;
+  const extraEl = document.getElementById('lc-extra') as HTMLInputElement;
+  const extraErrorEl = document.getElementById('lc-extra-error')!;
+  const modeEl = document.getElementById('lc-mode') as HTMLSelectElement;
+  const textEl = document.getElementById('lc-text') as HTMLInputElement;
+  const accountsEl = document.getElementById('lc-accounts') as HTMLTextAreaElement;
+  const targetEl = document.getElementById('lc-target') as HTMLSelectElement;
+  const outputEl = document.getElementById('lc-output')!;
+  const summaryEl = document.getElementById('lc-summary')!;
+  const noteTargetEl = document.getElementById('lc-note-target')!;
+
+  let lastCode = '';
+
+  function readConfig(): LoginCheckConfig {
+    const extra = parseExtraFields(extraEl.value);
+    extraErrorEl.textContent = extra.error;
+    extraErrorEl.classList.toggle('hidden', !extra.error);
+
+    return {
+      url: urlEl.value.trim(),
+      bodyFormat: formatEl.value as BodyFormat,
+      userField: userFieldEl.value.trim() || 'email',
+      passField: passFieldEl.value.trim() || 'password',
+      extraFields: extra.value,
+      successMode: modeEl.value as SuccessMode,
+      successText: textEl.value.trim(),
+      delayMs: effectiveDelay(Number(delayEl.value) || DEFAULT_DELAY_MS),
+    };
+  }
+
+  function render() {
+    const config = readConfig();
+    const parsed = parseAccounts(accountsEl.value);
+
+    // Ringkasan daftar akun
+    let summary = tpl('lc.summary', '{n} akun siap dicek', { n: parsed.accounts.length });
+    if (parsed.duplicate > 0) summary += ', ' + tpl('lc.summary_dup', '{n} duplikat dibuang', { n: parsed.duplicate });
+    if (parsed.invalid > 0) summary += ', ' + tpl('lc.summary_invalid', '{n} baris tidak valid', { n: parsed.invalid });
+    summaryEl.textContent = summary;
+
+    textEl.disabled = config.successMode === 'status';
+    textEl.classList.toggle('opacity-50', textEl.disabled);
+    if (delayEl.value && Number(delayEl.value) < MIN_DELAY_MS) delayEl.value = String(MIN_DELAY_MS);
+
+    lastCode = targetEl.value === 'gas'
+      ? buildAppsScript(config)
+      : buildNodeScript(config, parsed.accounts);
+    outputEl.textContent = lastCode;
+
+    noteTargetEl.classList.remove('hidden');
+    noteTargetEl.textContent = targetEl.value === 'gas'
+      ? tpl('lc.note_gas', 'Apps Script membaca akun dari kolom A & B sheet aktif, lalu menulis hasil ke kolom C–E. Kuota UrlFetchApp ±20.000 panggilan/hari.')
+      : tpl('lc.note_node', 'Simpan sebagai cek-login.mjs, jalankan `node cek-login.mjs`. Butuh Node.js 18+ (fetch bawaan). Hasil ditulis ke CSV di folder yang sama.');
+  }
+
+  for (const el of [urlEl, formatEl, delayEl, userFieldEl, passFieldEl, extraEl, modeEl, textEl, accountsEl, targetEl]) {
+    el.addEventListener('input', render);
+    el.addEventListener('change', render);
+  }
+
+  document.getElementById('lc-copy')!.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(lastCode);
+      toast('Skrip disalin!');
+    } catch {
+      toast('Gagal menyalin.', 'error');
+    }
+  });
+
+  document.getElementById('lc-download')!.addEventListener('click', () => {
+    try {
+      const gas = targetEl.value === 'gas';
+      const blob = new Blob([lastCode], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = gas ? 'cek-login.gs' : 'cek-login.mjs';
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast('Skrip diunduh!');
+    } catch {
+      toast('Gagal mengunduh.', 'error');
+    }
+  });
+
+  __lcRender = render;
+  render();
+}
+
+// SPA boot: guard path + guard dobel-bind (pola #14 project ini).
+const __lcPage = (location.pathname.replace(/\/+$/, '') || '/');
+document.addEventListener('astro:page-load', () => {
+  if ((location.pathname.replace(/\/+$/, '') || '/') !== __lcPage) { __lcRender = null; return; }
+  const anchor = document.querySelector('main button, main input, main select, main textarea');
+  if (!anchor || (anchor as HTMLElement).dataset.autoBound === 'true') return;
+  (anchor as HTMLElement).dataset.autoBound = 'true';
+  init();
+});
+</script>
