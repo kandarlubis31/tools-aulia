@@ -456,7 +456,7 @@ const __page = (location.pathname.replace(/\/+$/, '') || '/');
         
         for (const lang of langsToTry) {
           try {
-            const res = await fetch(`https://api.freedictionaryapi.dev/api/v2/entries/${lang}/${encodeURIComponent(word.trim().toLowerCase())}`);
+            const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/${lang}/${encodeURIComponent(word.trim().toLowerCase())}`);
             if (res.ok) {
               data = await res.json();
               usedLang = lang;

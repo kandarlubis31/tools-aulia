@@ -166,7 +166,7 @@ export default defineConfig({
         },
         // --- Dynamic APIs (NetworkFirst — freshness matters) ---
         {
-          urlPattern: /^https:\/\/(open\.er-api\.com|ipapi\.co|v2\.jokeapi\.dev|dummyjson\.com|uselessfacts\.jsph\.pl|api\.freedictionaryapi\.dev|api\.mymemory\.translated\.net|1\.1\.1\.1)\/.*/i,
+          urlPattern: /^https:\/\/(open\.er-api\.com|ipapi\.co|v2\.jokeapi\.dev|dummyjson\.com|uselessfacts\.jsph\.pl|api\.dictionaryapi\.dev|api\.mymemory\.translated\.net|1\.1\.1\.1)\/.*/i,
           handler: 'NetworkFirst',
           options: {
             cacheName: 'api-cache',
