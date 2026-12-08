@@ -25,6 +25,10 @@ export interface LoginCheckConfig {
   successMode: SuccessMode;
   successText: string;
   delayMs: number;
+  /** GET halaman login dulu untuk mengambil cookie + token CSRF sebelum POST. */
+  preflight: boolean;
+  /** Header tambahan (menimpa header bawaan) — mis. dari DevTools saat dev diproteksi WAF. */
+  headers: Record<string, string>;
 }
 
 export interface Account {
@@ -129,6 +133,30 @@ export function parseExtraFields(raw: string): { value: Record<string, string | 
   }
 }
 
+/** Header tambahan: objek JSON dengan nilai string/angka/boolean → string. */
+export function parseHeaders(raw: string): { value: Record<string, string>; error: string } {
+  const text = String(raw || '').trim();
+  if (!text) return { value: {}, error: '' };
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { value: {}, error: 'Harus objek JSON, mis. {"referer": "https://app.domainmu.id/login"}' };
+    }
+    const value: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const t = typeof v;
+      if (t !== 'string' && t !== 'number' && t !== 'boolean') {
+        return { value: {}, error: 'Nilai header harus string, angka, atau boolean.' };
+      }
+      // Baris baru di nilai header = header injection; buang.
+      value[k] = String(v).replace(/[\r\n]+/g, ' ').trim();
+    }
+    return { value, error: '' };
+  } catch {
+    return { value: {}, error: 'JSON tidak valid.' };
+  }
+}
+
 export function effectiveDelay(delayMs: number): number {
   const n = Number(delayMs);
   if (!Number.isFinite(n)) return DEFAULT_DELAY_MS;
@@ -138,6 +166,73 @@ export function effectiveDelay(delayMs: number): number {
 /** Badan request versi JS murni — dipakai kedua target skrip (teks disalin apa adanya). */
 function jsHelpers(config: LoginCheckConfig): string[] {
   return [
+    '// Header mirip browser: banyak WAF/proxy membalas 403 untuk klien tanpa UA/Origin.',
+    "const UA_BROWSER = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';",
+    '',
+    '// Cookie & token CSRF hasil preflight, dipakai ulang saat POST.',
+    'const COOKIE = new Map();',
+    "const TOKEN = { nama: '', nilai: '' };",
+    '',
+    'function asalSitus() {',
+    "  try { return new URL(CONFIG.url).origin; } catch (e) { return ''; }",
+    '}',
+    '',
+    'function susunHeader(untukGet) {',
+    '  const h = {',
+    "    'user-agent': UA_BROWSER,",
+    "    'accept-language': 'id-ID,id;q=0.9,en;q=0.8',",
+    '    origin: asalSitus(),',
+    '    referer: CONFIG.url,',
+    '  };',
+    '  if (untukGet) {',
+    "    h.accept = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';",
+    "  } else if (CONFIG.bodyFormat === 'form') {",
+    "    h['content-type'] = 'application/x-www-form-urlencoded';",
+    "    h.accept = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';",
+    '  } else {',
+    "    h['content-type'] = 'application/json';",
+    "    h.accept = 'application/json, text/plain, */*';",
+    "    h['x-requested-with'] = 'XMLHttpRequest';",
+    '  }',
+    '  const extra = CONFIG.headers || {};',
+    '  for (const k of Object.keys(extra)) h[String(k).toLowerCase()] = String(extra[k]);',
+    '  if (COOKIE.size) {',
+    '    const pasangan = [];',
+    '    COOKIE.forEach(function (v, k) { pasangan.push(k + \'=\' + v); });',
+    "    h.cookie = pasangan.join('; ');",
+    '  }',
+    '  return h;',
+    '}',
+    '',
+    'function simpanCookie(daftar) {',
+    '  const isi = daftar || [];',
+    '  for (let i = 0; i < isi.length; i++) {',
+    "    const bagian = String(isi[i]).split(';')[0];",
+    "    const pisah = bagian.indexOf('=');",
+    '    if (pisah > 0) COOKIE.set(bagian.slice(0, pisah).trim(), bagian.slice(pisah + 1).trim());',
+    '  }',
+    '}',
+    '',
+    '// Token CSRF di halaman login (input tersembunyi atau meta tag).',
+    'function cariToken(html) {',
+    "  const teks = String(html || '');",
+    '  const meta = teks.match(/<meta[^>]+name=["\']csrf-token["\'][^>]+content=["\']([^"\']+)["\']/i);',
+    "  if (meta) return { nama: 'X-CSRF-TOKEN', nilai: meta[1] };",
+    '  const tags = teks.match(/<input\\b[^>]*>/gi) || [];',
+    '  for (let i = 0; i < tags.length; i++) {',
+    '    const nama = tags[i].match(/name=["\']([^"\']+)["\']/i);',
+    "    if (!nama || !/(csrf|token)/i.test(nama[1])) continue;",
+    '    const nilai = tags[i].match(/value=["\']([^"\']*)["\']/i);',
+    '    if (nilai) return { nama: nama[1], nilai: nilai[1] };',
+    '  }',
+    "  return { nama: '', nilai: '' };",
+    '}',
+    '',
+    '// Potongan respons untuk kolom keterangan — inilah yang membedakan 403 WAF vs password salah.',
+    'function ringkas(teks) {',
+    "  return String(teks || '').replace(/\\s+/g, ' ').trim().slice(0, 160);",
+    '}',
+    '',
     'function susunIsi(akun) {',
     '  const isi = {};',
     '  const extra = CONFIG.extraFields || {};',
@@ -179,6 +274,12 @@ export function buildNodeScript(config: LoginCheckConfig, accounts: Account[]): 
     ' *',
     ' * Cara pakai: simpan sebagai cek-login.mjs lalu jalankan `node cek-login.mjs`',
     ' * Hasil     : file CSV di folder yang sama + ringkasan di terminal',
+    ' *',
+    ' * Semua akun dibalas 403? Itu hampir selalu blokir WAF/proxy, bukan password salah:',
+    ' *   - biarkan preflight aktif (ambil cookie sesi + token CSRF dari halaman login)',
+    ' *   - kalau masih 403, isi "Header tambahan" dari DevTools → Network → Copy as cURL',
+    ' *   - pastikan URL-nya endpoint POST yang benar, bukan halaman form login',
+    ' * Kolom keterangan memuat cuplikan respons supaya penyebabnya kelihatan.',
     ' */',
     "import { writeFileSync } from '" + NODE_FS + "';",
     '',
@@ -189,6 +290,20 @@ export function buildNodeScript(config: LoginCheckConfig, accounts: Account[]): 
     'const tidur = (ms) => new Promise((r) => setTimeout(r, ms));',
     '',
     ...jsHelpers(cfg),
+    '',
+    '// GET halaman login dulu: ambil cookie sesi + token CSRF, lalu POST seperti browser.',
+    'async function preflight() {',
+    '  if (!CONFIG.preflight) return;',
+    '  try {',
+    '    const res = await fetch(CONFIG.url, { method: "GET", headers: susunHeader(true), redirect: "follow" });',
+    '    simpanCookie(typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : []);',
+    '    const tok = cariToken(await res.text());',
+    '    if (tok.nilai) { TOKEN.nama = tok.nama; TOKEN.nilai = tok.nilai; }',
+    '    console.log("Preflight: HTTP " + res.status + " · cookie: " + COOKIE.size + (TOKEN.nilai ? " · token: " + TOKEN.nama : ""));',
+    '  } catch (err) {',
+    '    console.log("Preflight gagal — lanjut tanpa cookie: " + (err && err.message ? err.message : err));',
+    '  }',
+    '}',
     '',
     'function tulisCsv(baris) {',
     '  const kutip = (v) => \'"\' + String(v === undefined || v === null ? "" : v).replace(/"/g, \'""\') + \'"\';',
@@ -210,12 +325,7 @@ export function buildNodeScript(config: LoginCheckConfig, accounts: Account[]): 
     '    process.exit(1);',
     '  }',
     '',
-    '  const opsi = { method: "POST", redirect: "manual" };',
-    '  if (CONFIG.bodyFormat === "form") {',
-    '    opsi.headers = { "content-type": "application/x-www-form-urlencoded" };',
-    '  } else {',
-    '    opsi.headers = { "content-type": "application/json", accept: "application/json" };',
-    '  }',
+    '  await preflight();',
     '',
     '  const baris = [];',
     '  let ok = 0, gagal = 0, error = 0, berhenti = false;',
@@ -230,12 +340,19 @@ export function buildNodeScript(config: LoginCheckConfig, accounts: Account[]): 
     '    } else {',
     '      try {',
     '        const isi = susunIsi(akun);',
-    '        const muatan = { ...opsi };',
+    '        if (CONFIG.bodyFormat === "form" && TOKEN.nilai && !(TOKEN.nama in isi)) {',
+    '          isi[TOKEN.nama] = TOKEN.nilai;',
+    '        }',
+    '        const muatan = { method: "POST", redirect: "manual", headers: susunHeader(false) };',
+    '        if (CONFIG.bodyFormat !== "form" && TOKEN.nilai) {',
+    '          muatan.headers[TOKEN.nama.toLowerCase()] = TOKEN.nilai;',
+    '        }',
     '        muatan.body = CONFIG.bodyFormat === "form"',
     '          ? new URLSearchParams(isi).toString()',
     '          : JSON.stringify(isi);',
     '',
     '        const res = await fetch(CONFIG.url, muatan);',
+    '        simpanCookie(typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : []);',
     '        status = String(res.status);',
     '        const teks = await res.text();',
     '',
@@ -250,7 +367,8 @@ export function buildNodeScript(config: LoginCheckConfig, accounts: Account[]): 
     '          ok++;',
     '        } else {',
     '          hasil = "GAGAL";',
-    '          keterangan = "login ditolak";',
+    '          const cuplikan = ringkas(teks);',
+    '          keterangan = "login ditolak" + (cuplikan ? " — " + cuplikan : "");',
     '          gagal++;',
     '        }',
     '      } catch (err) {',
@@ -298,12 +416,44 @@ export function buildAppsScript(config: LoginCheckConfig): string {
     ' *   3. Sheet aktif: kolom A = username/email, kolom B = password, mulai baris 2',
     ' *   4. Jalankan fungsi cekLoginMassal',
     ' *   5. Hasil ditulis ke kolom C (status), D (hasil), E (keterangan)',
+    ' *',
+    ' * Semua akun dibalas 403? Itu hampir selalu blokir WAF/proxy, bukan password salah:',
+    ' *   - biarkan preflight aktif (ambil cookie sesi + token CSRF dari halaman login)',
+    ' *   - kalau masih 403, isi "Header tambahan" dari DevTools → Network → Copy as cURL',
+    ' *   - pastikan URL-nya endpoint POST yang benar, bukan halaman form login',
     ' */',
     '',
     ...configBlock(cfg),
     'const JEDA_MS = ' + delay + ';',
     '',
     ...jsHelpers(cfg),
+    '',
+    '// Set-Cookie dari UrlFetchApp (bisa berupa satu string bergabung dengan newline).',
+    'function daftarSetCookie(res) {',
+    '  const semua = res.getAllHeaders() || {};',
+    '  const mentah = semua["Set-Cookie"] || semua["set-cookie"] || "";',
+    '  if (!mentah) return [];',
+    '  return Array.isArray(mentah) ? mentah : String(mentah).split("\\n");',
+    '}',
+    '',
+    '// GET halaman login dulu: ambil cookie sesi + token CSRF, lalu POST seperti browser.',
+    'function preflight() {',
+    '  if (!CONFIG.preflight) return;',
+    '  try {',
+    '    const res = UrlFetchApp.fetch(CONFIG.url, {',
+    '      method: "get",',
+    '      headers: susunHeader(true),',
+    '      muteHttpExceptions: true,',
+    '      followRedirects: true,',
+    '    });',
+    '    simpanCookie(daftarSetCookie(res));',
+    '    const tok = cariToken(res.getContentText());',
+    '    if (tok.nilai) { TOKEN.nama = tok.nama; TOKEN.nilai = tok.nilai; }',
+    '    Logger.log("Preflight: HTTP " + res.getResponseCode() + " · cookie: " + COOKIE.size + (TOKEN.nilai ? " · token: " + TOKEN.nama : ""));',
+    '  } catch (e) {',
+    '    Logger.log("Preflight gagal — lanjut tanpa cookie: " + e);',
+    '  }',
+    '}',
     '',
     'function cekLoginMassal() {',
     '  const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();',
@@ -316,6 +466,8 @@ export function buildAppsScript(config: LoginCheckConfig): string {
     '  const data = sheet.getRange(2, 1, lastRow - 1, 2).getValues();',
     '  const hasil = [];',
     '  let ok = 0, gagal = 0, error = 0, berhenti = false;',
+    '',
+    '  preflight();',
     '',
     '  for (let i = 0; i < data.length; i++) {',
     '    const user = String(data[i][0] || "").trim();',
@@ -333,8 +485,16 @@ export function buildAppsScript(config: LoginCheckConfig): string {
     '    let status = "", verdict = "", keterangan = "";',
     '    try {',
     '      const isi = susunIsi({ user: user, pass: pass });',
+    '      if (CONFIG.bodyFormat === "form" && TOKEN.nilai && !(TOKEN.nama in isi)) {',
+    '        isi[TOKEN.nama] = TOKEN.nilai;',
+    '      }',
+    '      const header = susunHeader(false);',
+    '      if (CONFIG.bodyFormat !== "form" && TOKEN.nilai) {',
+    '        header[TOKEN.nama.toLowerCase()] = TOKEN.nilai;',
+    '      }',
     '      const res = UrlFetchApp.fetch(CONFIG.url, {',
     '        method: "post",',
+    '        headers: header,',
     '        contentType: CONFIG.bodyFormat === "form"',
     '          ? "application/x-www-form-urlencoded"',
     '          : "application/json",',
@@ -342,6 +502,7 @@ export function buildAppsScript(config: LoginCheckConfig): string {
     '        muteHttpExceptions: true,',
     '        followRedirects: false,',
     '      });',
+    '      simpanCookie(daftarSetCookie(res));',
     '      status = String(res.getResponseCode());',
     '      const teks = res.getContentText();',
     '',
@@ -356,7 +517,8 @@ export function buildAppsScript(config: LoginCheckConfig): string {
     '        ok++;',
     '      } else {',
     '        verdict = "GAGAL";',
-    '        keterangan = "login ditolak";',
+    '        const cuplikan = ringkas(teks);',
+    '        keterangan = "login ditolak" + (cuplikan ? " — " + cuplikan : "");',
     '        gagal++;',
     '      }',
     '    } catch (e) {',

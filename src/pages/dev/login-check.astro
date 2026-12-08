@@ -58,6 +58,18 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
           <p id="lc-extra-error" class="text-xs text-red-500 mt-1 hidden"></p>
         </div>
 
+        <div>
+          <label class="block text-xs font-medium text-matte-500 mb-1" for="lc-headers" data-i18n="lc.headers">Header tambahan (JSON, opsional)</label>
+          <input id="lc-headers" type="text" class="input-field text-sm w-full" placeholder='{"x-api-key": "rahasia"}' spellcheck="false" autocomplete="off" />
+          <p id="lc-headers-error" class="text-xs text-red-500 mt-1 hidden"></p>
+        </div>
+
+        <label class="flex items-start gap-2 text-sm text-matte-700 dark:text-matte-200">
+          <input id="lc-preflight" type="checkbox" checked class="mt-0.5 accent-emerald-600" />
+          <span data-i18n="lc.preflight">Ambil cookie &amp; token CSRF dari halaman login dulu (preflight GET)</span>
+        </label>
+        <p class="text-xs text-matte-400 leading-relaxed" data-i18n="lc.headers_hint">Semua akun dibalas 403? Itu biasanya blokir WAF/proxy, bukan password salah. Biarkan preflight aktif; kalau masih 403, isi header tambahan dari DevTools → Network → klik request login → Copy as cURL.</p>
+
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <label class="block text-xs font-medium text-matte-500 mb-1" for="lc-mode" data-i18n="lc.mode">Penentu sukses</label>
@@ -116,6 +128,7 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
 import {
   parseAccounts,
   parseExtraFields,
+  parseHeaders,
   buildNodeScript,
   buildAppsScript,
   effectiveDelay,
@@ -145,6 +158,9 @@ function init() {
   const passFieldEl = document.getElementById('lc-pass-field') as HTMLInputElement;
   const extraEl = document.getElementById('lc-extra') as HTMLInputElement;
   const extraErrorEl = document.getElementById('lc-extra-error')!;
+  const headersEl = document.getElementById('lc-headers') as HTMLInputElement;
+  const headersErrorEl = document.getElementById('lc-headers-error')!;
+  const preflightEl = document.getElementById('lc-preflight') as HTMLInputElement;
   const modeEl = document.getElementById('lc-mode') as HTMLSelectElement;
   const textEl = document.getElementById('lc-text') as HTMLInputElement;
   const accountsEl = document.getElementById('lc-accounts') as HTMLTextAreaElement;
@@ -160,6 +176,10 @@ function init() {
     extraErrorEl.textContent = extra.error;
     extraErrorEl.classList.toggle('hidden', !extra.error);
 
+    const headers = parseHeaders(headersEl.value);
+    headersErrorEl.textContent = headers.error;
+    headersErrorEl.classList.toggle('hidden', !headers.error);
+
     return {
       url: urlEl.value.trim(),
       bodyFormat: formatEl.value as BodyFormat,
@@ -169,6 +189,8 @@ function init() {
       successMode: modeEl.value as SuccessMode,
       successText: textEl.value.trim(),
       delayMs: effectiveDelay(Number(delayEl.value) || DEFAULT_DELAY_MS),
+      preflight: preflightEl.checked,
+      headers: headers.value,
     };
   }
 
@@ -197,7 +219,7 @@ function init() {
       : tpl('lc.note_node', 'Simpan sebagai cek-login.mjs, jalankan `node cek-login.mjs`. Butuh Node.js 18+ (fetch bawaan). Hasil ditulis ke CSV di folder yang sama.');
   }
 
-  for (const el of [urlEl, formatEl, delayEl, userFieldEl, passFieldEl, extraEl, modeEl, textEl, accountsEl, targetEl]) {
+  for (const el of [urlEl, formatEl, delayEl, userFieldEl, passFieldEl, extraEl, headersEl, preflightEl, modeEl, textEl, accountsEl, targetEl]) {
     el.addEventListener('input', render);
     el.addEventListener('change', render);
   }

@@ -149,6 +149,8 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
         <p class="mt-1" data-i18n="ase.reset_hint">Alamat tujuan sudah ada di riwayat TERKIRIM. Jalankan resetRiwayatKirim() sekali di Apps Script untuk mengulang dari awal.</p>
         <button type="button" id="copy-reset-btn" class="mt-2 rounded-lg border border-sky-300 px-2.5 py-1 text-xs font-bold text-sky-700 transition-colors hover:bg-sky-100 dark:border-sky-700 dark:text-sky-300 dark:hover:bg-sky-900/40" data-i18n="ase.copy_reset">Salin fungsi reset</button>
       </div>
+
+      <p class="mt-3 rounded-xl bg-matte-50 p-3 text-xs leading-relaxed text-matte-600 dark:bg-surface-hover dark:text-matte-300" data-i18n="ase.version_hint">Pastikan kode di Apps Script versi terbaru: baris pertama komentar harus memuat "Versi skrip". Hapus semua isi file lama (Ctrl+A lalu Delete) sebelum menempel kode baru — kalau tidak, sisa kode lama masih ikut jalan. Saat Run, log pertama juga menampilkan versi skrip dan jumlah baris data.</p>
     </div>
   </div>
 </BaseLayout>
@@ -530,6 +532,8 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
 
       return `/**
  * Generator Script Email Batch — dibuat di browser lewat Tools MasAul.
+ * Versi skrip: v2 · 2026-12-08 — kalau baris ini tidak ada di editor, kodenya masih lama.
+ * Saat Run, baris pertama log menampilkan "Versi skrip: ..." sebagai penanda.
  * Tidak ada data yang dikirim ke server: daftar di bawah berasal dari yang kamu tempel.
  *
  * Cara pakai:
@@ -544,7 +548,20 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
  *   - Kuota kirim: Gmail gratis ±100/hari, Google Workspace ±1.500/hari.
  *   - Alamat yang sudah terkirim dicatat di properti TERKIRIM, jadi tidak ada kiriman dobel.
  */
-const DATA_PENERIMA = ${JSON.stringify(data, null, 2)};
+const DATA_MENTAH = ${JSON.stringify(data, null, 2)};
+
+// Data dirapikan sekali di awal: entri kosong/rusak dibuang dan semua kolom dipaksa
+// jadi string. Dengan ini error seperti "Cannot read properties of undefined
+// (reading 'pribadi')" tidak mungkin terjadi lagi.
+const DATA_PENERIMA = (Array.isArray(DATA_MENTAH) ? DATA_MENTAH : [])
+  .filter(function (it) { return it && typeof it === 'object'; })
+  .map(function (it) {
+    return {
+      nama: it.nama == null ? '' : String(it.nama),
+      pribadi: it.pribadi == null ? '' : String(it.pribadi),
+      dinas: it.dinas == null ? '' : String(it.dinas)
+    };
+  });
 
 const SUBJEK = ${JSON.stringify(cfg.subject)};
 const BODY_TEMPLATE = ${JSON.stringify(body)};
@@ -565,8 +582,13 @@ const JEDA_MAKS_MS = ${cfg.maxMs};
 const BATAS_WAKTU_MS = 4 * 60 * 1000;
 
 const PROP_RIWAYAT = 'TERKIRIM';
+// Penanda versi: muncul di baris pertama log saat Run. Kalau log tidak menampilkan
+// baris ini, kode yang jalan di Apps Script masih versi lama — tempel ulang.
+const VERSI_SKRIP = 'v2 · 2026-12-08';
 
 function pilihTujuan(item) {
+  // Baris kosong / entri rusak di DATA_PENERIMA jangan bikin seluruh run mati.
+  if (!item || typeof item !== 'object') return '';
   const pribadi = (item.pribadi || '').trim();
   const dinas = (item.dinas || '').trim();
   switch (TARGET_MODE) {
@@ -600,6 +622,7 @@ function teksDariHtml(html) {
 
 function isiEmail(item, tujuan) {
   const nilai = KIRIM_HTML ? escHtml : function (v) { return v; };
+  item = item || {};
   return BODY_TEMPLATE
     .split('{{EMAIL_DINAS}}').join(nilai(item.dinas || '-'))
     .split('{{EMAIL_PRIBADI}}').join(nilai(item.pribadi || '-'))
@@ -640,6 +663,9 @@ function daftarUnik() {
 }
 
 function kirimEmailBatch() {
+  Logger.log('Versi skrip: ' + VERSI_SKRIP + ' · data: ' + DATA_PENERIMA.length +
+    ' baris' + (Array.isArray(DATA_MENTAH) ? ' (mentah ' + DATA_MENTAH.length + ')' : '') + '.');
+
   if (!DATA_PENERIMA.length) {
     Logger.log('Tidak ada data penerima — tempel data di generator dulu.');
     return;
@@ -656,6 +682,7 @@ function kirimEmailBatch() {
   let dilewati = 0;
   let gagal = 0;
   let tanpaAlamat = 0;
+  let rusak = 0;
   let berhentiKarena = '';
 
   for (let i = 0; i < DATA_PENERIMA.length; i++) {
@@ -666,6 +693,11 @@ function kirimEmailBatch() {
     if (kuota !== null && kuota <= 0) { berhentiKarena = 'kuota'; break; }
 
     const item = DATA_PENERIMA[i];
+    if (!item || typeof item !== 'object') {
+      rusak++;
+      Logger.log('Baris ' + (i + 1) + ': data rusak/kosong (bukan objek) — dilewati.');
+      continue;
+    }
     const tujuan = (MODE_TEST ? EMAIL_TEST : pilihTujuan(item)).trim();
     if (!tujuan) {
       tanpaAlamat++;
@@ -702,7 +734,8 @@ function kirimEmailBatch() {
 
   const unik = daftarUnik().length;
   Logger.log('Selesai' + (berhentiKarena ? ' (' + berhentiKarena + ')' : '') +
-    ' — terkirim: ' + terkirim + ', dilewati: ' + dilewati + ', gagal: ' + gagal + ', tanpa alamat: ' + tanpaAlamat);
+    ' — terkirim: ' + terkirim + ', dilewati: ' + dilewati + ', gagal: ' + gagal + ', tanpa alamat: ' + tanpaAlamat +
+    (rusak ? ', data rusak: ' + rusak : ''));
   Logger.log('Progres riwayat: ' + sudahTerkirim.size + ' dari ' + unik + ' alamat unik (' + DATA_PENERIMA.length + ' baris).');
   const sisa = sisaKuota();
   if (sisa !== null) Logger.log('Sisa kuota email hari ini: ' + sisa);
@@ -711,6 +744,15 @@ function kirimEmailBatch() {
   } else {
     Logger.log('Semua alamat unik sudah terkirim.');
   }
+}
+
+// Jalankan ini dulu kalau ada error aneh: menampilkan versi skrip dan bentuk datanya.
+function cekData() {
+  Logger.log('Versi skrip: ' + VERSI_SKRIP);
+  Logger.log('Data terbaca: ' + DATA_PENERIMA.length + ' baris' +
+    (Array.isArray(DATA_MENTAH) ? ' (mentah ' + DATA_MENTAH.length + ')' : '') + '.');
+  Logger.log('3 baris pertama: ' + JSON.stringify(DATA_PENERIMA.slice(0, 3)));
+  Logger.log('Tujuan baris 1 untuk mode ' + TARGET_MODE + ': "' + pilihTujuan(DATA_PENERIMA[0]) + '"');
 }
 
 // Jalankan sekali: skrip lanjut otomatis tiap 15 menit sampai semua alamat terkirim.
