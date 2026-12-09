@@ -150,6 +150,11 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
         <button type="button" id="copy-reset-btn" class="mt-2 rounded-lg border border-sky-300 px-2.5 py-1 text-xs font-bold text-sky-700 transition-colors hover:bg-sky-100 dark:border-sky-700 dark:text-sky-300 dark:hover:bg-sky-900/40" data-i18n="ase.copy_reset">Salin fungsi reset</button>
       </div>
 
+      <div class="mt-3 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
+        <p class="font-bold" data-i18n="ase.nosend_title">Run selesai dalam 1 detik tapi tidak ada email masuk?</p>
+        <p class="mt-1" data-i18n="ase.nosend_hint">Paling sering: dropdown di kiri tombol Run masih menunjuk fungsi lain (mis. pilihTujuan), jadi tidak ada yang dikirim. Pilih kirimEmailBatch dulu. Kalau tetap kosong, buka Executions — status Failed menyebut alasannya (kuota habis, data kosong, atau semua alamat sudah terkirim); jalankan cekStatus() untuk melihat data, riwayat TERKIRIM, dan sisa kuota sekaligus.</p>
+      </div>
+
       <p class="mt-3 rounded-xl bg-matte-50 p-3 text-xs leading-relaxed text-matte-600 dark:bg-surface-hover dark:text-matte-300" data-i18n="ase.version_hint">Pastikan kode di Apps Script versi terbaru: baris pertama komentar harus memuat "Versi skrip". Hapus semua isi file lama (Ctrl+A lalu Delete) sebelum menempel kode baru — kalau tidak, sisa kode lama masih ikut jalan. Saat Run, log pertama juga menampilkan versi skrip dan jumlah baris data.</p>
     </div>
   </div>
@@ -532,15 +537,20 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
 
       return `/**
  * Generator Script Email Batch — dibuat di browser lewat Tools MasAul.
- * Versi skrip: v2 · 2026-12-08 — kalau baris ini tidak ada di editor, kodenya masih lama.
+ * Versi skrip: v3 · 2026-12-09 — kalau baris ini tidak ada di editor, kodenya masih lama.
  * Saat Run, baris pertama log menampilkan "Versi skrip: ..." sebagai penanda.
  * Tidak ada data yang dikirim ke server: daftar di bawah berasal dari yang kamu tempel.
  *
  * Cara pakai:
  *   1. Buka https://script.google.com → New project.
  *   2. Tempel seluruh file ini, ganti isi SUBJEK/BODY_TEMPLATE kalau perlu.
- *   3. Klik Run pada kirimEmailBatch() (butuh izin Gmail).
+ *   3. Pilih kirimEmailBatch di dropdown fungsi (di kiri tombol Run) BARU klik Run
+ *      (butuh izin Gmail). Kalau dropdown masih menunjuk fungsi lain, eksekusi selesai
+ *      dalam 1 detik tanpa mengirim apa pun.
  *   4. Untuk sisanya: klik Run lagi tiap batch, atau jalankan pasangTriggerOtomatis() sekali.
+ *   5. Run selesai cepat tapi inbox kosong? Jalankan cekStatus() — dia mencetak jumlah data,
+ *      riwayat TERKIRIM, sisa kuota, dan contoh alamat tujuan. Run yang mengirim 0 email
+ *      sekarang ditandai "Failed" + alasannya, bukan "Completed" tanpa penjelasan.
  *
  * Batas yang perlu diketahui:
  *   - BATAS_BATCH = email per SEKALI EKSEKUSI, bukan total. Sisa dilanjutkan Run berikutnya.
@@ -584,7 +594,7 @@ const BATAS_WAKTU_MS = 4 * 60 * 1000;
 const PROP_RIWAYAT = 'TERKIRIM';
 // Penanda versi: muncul di baris pertama log saat Run. Kalau log tidak menampilkan
 // baris ini, kode yang jalan di Apps Script masih versi lama — tempel ulang.
-const VERSI_SKRIP = 'v2 · 2026-12-08';
+const VERSI_SKRIP = 'v3 · 2026-12-09';
 
 function pilihTujuan(item) {
   // Baris kosong / entri rusak di DATA_PENERIMA jangan bikin seluruh run mati.
@@ -667,14 +677,19 @@ function kirimEmailBatch() {
     ' baris' + (Array.isArray(DATA_MENTAH) ? ' (mentah ' + DATA_MENTAH.length + ')' : '') + '.');
 
   if (!DATA_PENERIMA.length) {
-    Logger.log('Tidak ada data penerima — tempel data di generator dulu.');
-    return;
+    // Dulu blok ini cuma berhenti diam-diam, jadi eksekusi tampil hijau "Completed"
+    // padahal tidak mengirim apa pun. Lempar error supaya alasannya muncul di Executions.
+    throw new Error('Tidak ada data penerima — tempel data di generator, salin ulang kodenya, ' +
+      'lalu pastikan DATA_MENTAH di file ini tidak kosong.');
   }
   if (MODE_TEST && !EMAIL_TEST.trim()) {
     throw new Error('EMAIL_TEST masih kosong — isi alamat tujuan mode test dulu.');
   }
 
   const mulai = Date.now();
+  const kuotaAwal = sisaKuota();
+  Logger.log('Mode: ' + (MODE_TEST ? 'TEST → ' + EMAIL_TEST : 'PRODUKSI') + ' · target: ' + TARGET_MODE +
+    ' · sisa kuota: ' + (kuotaAwal === null ? 'tidak terbaca' : kuotaAwal));
   const sudahTerkirim = bacaRiwayat();
   const batas = MODE_TEST ? 1 : BATAS_BATCH;
 
@@ -744,7 +759,50 @@ function kirimEmailBatch() {
   } else {
     Logger.log('Semua alamat unik sudah terkirim.');
   }
+
+  // Run 0 email HARUS kelihatan gagal, bukan "Completed" tanpa jejak. Dulu kasus
+  // kuota habis / data kosong / semua sudah terkirim selesai dalam 1 detik tanpa
+  // error apa pun, jadi dari luar tampak seperti skrip sedang tidak melakukan apa-apa.
+  if (terkirim === 0) {
+    let alasan;
+    const sudahSemua = dilewati > 0 && tanpaAlamat === 0 && gagal === 0 && berhentiKarena !== 'kuota';
+    if (berhentiKarena === 'kuota') {
+      alasan = 'kuota Gmail hari ini habis (' + (sisa === null ? 'tidak terbaca' : sisa + ' sisa') + ') — coba lagi besok atau pakai akun lain';
+    } else if (gagal > 0) {
+      alasan = 'semua percobaan kirim gagal — baca baris "Gagal baris ..." di log untuk pesan dari Gmail';
+    } else if (sudahSemua) {
+      alasan = 'semua alamat sudah pernah terkirim (riwayat TERKIRIM: ' + sudahTerkirim.size +
+        ') — jalankan resetRiwayatKirim() kalau memang mau mengulang dari awal';
+    } else if (tanpaAlamat > 0) {
+      alasan = 'semua baris tanpa alamat tujuan untuk mode ' + TARGET_MODE + ' — cek kolom email atau ganti target mode';
+    } else if (rusak > 0) {
+      alasan = 'semua baris datanya rusak — tempel ulang datanya di generator';
+    } else {
+      alasan = 'tidak ada alamat yang bisa diproses';
+    }
+    Logger.log('PERINGATAN: 0 email terkirim — ' + alasan);
+    if (!sudahSemua) throw new Error('0 email terkirim — ' + alasan);
+  }
 }
+
+// Jalankan ini kalau Run selesai dalam hitungan detik tapi tidak ada email masuk.
+// Satu fungsi, semua angka yang menentukan kenapa tidak ada yang terkirim.
+function cekStatus() {
+  const unik = daftarUnik();
+  const riwayat = bacaRiwayat();
+  const sisaK = sisaKuota();
+  Logger.log('Versi skrip: ' + VERSI_SKRIP);
+  Logger.log('Mode: ' + (MODE_TEST ? 'TEST → ' + EMAIL_TEST : 'PRODUKSI') + ' · target: ' + TARGET_MODE +
+    ' · kirim HTML: ' + (KIRIM_HTML ? 'ya' : 'tidak'));
+  Logger.log('Data: ' + DATA_PENERIMA.length + ' baris · ' + unik.length + ' alamat unik untuk mode ini.');
+  Logger.log('Riwayat TERKIRIM: ' + riwayat.size + ' alamat.');
+  Logger.log('Sisa kuota Gmail hari ini: ' + (sisaK === null ? 'tidak terbaca' : sisaK));
+  Logger.log('Batas batch: ' + BATAS_BATCH + ' · jeda ' + (JEDA_MIN_MS / 1000) + '-' + (JEDA_MAKS_MS / 1000) + ' detik.');
+  Logger.log(unik.length
+    ? 'Contoh tujuan: ' + unik.slice(0, 3).join(', ')
+    : 'Tidak ada satu pun alamat tujuan — cek kolom email / target mode.');
+}
+
 
 // Jalankan ini dulu kalau ada error aneh: menampilkan versi skrip dan bentuk datanya.
 function cekData() {
