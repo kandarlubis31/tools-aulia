@@ -111,21 +111,98 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
         <p data-i18n="ase.limit_hint">Batas lain dari Google: eksekusi Apps Script mati di menit ke-6 (skrip berhenti sendiri di menit ke-4), dan kuota kirim ±100 email/hari untuk Gmail gratis, ±1.500/hari untuk Google Workspace. Kalau kuota habis, skrip berhenti dengan keterangan "(kuota)" dan melanjutkan besok.</p>
       </div>
 
-      <div class="mb-4">
-        <label for="subject-input" class="mb-2 block text-sm font-semibold text-matte-700 dark:text-white" data-i18n="ase.subject">Subjek email</label>
-        <input id="subject-input" type="text" class="w-full rounded-xl border border-matte-200 bg-white px-3 py-2 text-sm text-matte-700 outline-none transition-colors focus:border-emerald-500 dark:border-surface-border dark:bg-surface-elevated dark:text-white" value="Konfirmasi Reset Password Email Dinas" />
+      <div class="mb-4 rounded-2xl border border-sky-200 bg-sky-50/60 p-4 dark:border-sky-800/60 dark:bg-sky-950/20">
+        <p class="mb-3 text-sm font-bold text-sky-800 dark:text-sky-200" data-i18n="ase.trigger_heading">Pengaturan trigger & jadwal kirim (anti-spam)</p>
+        <div class="mb-3 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label for="batch-gap" class="mb-2 block text-sm font-semibold text-matte-700 dark:text-white" data-i18n="ase.batch_gap">Jeda antar batch (menit)</label>
+            <input id="batch-gap" type="number" min="1" max="1440" step="1" value="10" inputmode="numeric" class="w-full rounded-xl border border-matte-200 bg-white px-3 py-2 text-sm font-semibold text-matte-700 outline-none transition-colors focus:border-emerald-500 dark:border-surface-border dark:bg-surface-elevated dark:text-white" />
+            <p class="mt-1 text-xs text-matte-400" data-i18n="ase.batch_gap_hint">Waktu tunggu antar batch agar tidak dianggap spam. Dipakai juga sebagai interval trigger otomatis.</p>
+          </div>
+          <div>
+            <label for="send-start" class="mb-2 block text-sm font-semibold text-matte-700 dark:text-white" data-i18n="ase.send_start">Jam kirim mulai (0–23)</label>
+            <input id="send-start" type="number" min="0" max="23" step="1" value="8" inputmode="numeric" class="w-full rounded-xl border border-matte-200 bg-white px-3 py-2 text-sm font-semibold text-matte-700 outline-none transition-colors focus:border-emerald-500 dark:border-surface-border dark:bg-surface-elevated dark:text-white" />
+          </div>
+          <div>
+            <label for="send-end" class="mb-2 block text-sm font-semibold text-matte-700 dark:text-white" data-i18n="ase.send_end">Jam kirim selesai (0–23)</label>
+            <input id="send-end" type="number" min="1" max="24" step="1" value="17" inputmode="numeric" class="w-full rounded-xl border border-matte-200 bg-white px-3 py-2 text-sm font-semibold text-matte-700 outline-none transition-colors focus:border-emerald-500 dark:border-surface-border dark:bg-surface-elevated dark:text-white" />
+          </div>
+        </div>
+        <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-matte-600 dark:text-matte-300">
+          <input id="limit-hours" type="checkbox" class="h-4 w-4 accent-emerald-500" checked />
+          <span data-i18n="ase.limit_hours">Batasi pengiriman hanya pada jam kirim di atas</span>
+        </label>
       </div>
 
       <div class="mb-4">
-        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <label for="body-input" class="text-sm font-semibold text-matte-700 dark:text-white" data-i18n="ase.body">Isi email (placeholder: &#123;&#123;EMAIL_DINAS&#125;&#125;, &#123;&#123;EMAIL_PRIBADI&#125;&#125;, &#123;&#123;NAMA&#125;&#125;, &#123;&#123;EMAIL_TUJUAN&#125;&#125;)</label>
-          <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-matte-600 dark:text-matte-300">
+        <label for="subject-input" class="mb-2 block text-sm font-semibold text-matte-700 dark:text-white" data-i18n="ase.subject">Subjek email</label>
+        <input id="subject-input" type="text" list="subject-options" autocomplete="off" class="w-full rounded-xl border border-matte-200 bg-white px-3 py-2 text-sm text-matte-700 outline-none transition-colors focus:border-emerald-500 dark:border-surface-border dark:bg-surface-elevated dark:text-white" value="Konfirmasi Reset Password Email Dinas" />
+        <datalist id="subject-options"></datalist>
+        <p class="mt-1 text-xs text-matte-400" data-i18n="ase.subject_hint">Pilih dari daftar atau ketik subjek baru — pilihan otomatis tersimpan di browser ini.</p>
+      </div>
+
+      <div class="mb-4 rounded-2xl border-2 border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-800/60 dark:bg-emerald-950/20">
+        <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <label for="body-input" class="inline-flex items-center gap-2 text-sm font-bold text-matte-800 dark:text-white">
+            <span class="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+            </span>
+            <span data-i18n="ase.body_heading">Isi email</span>
+          </label>
+          <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-white/70 px-2.5 py-1 text-xs font-semibold text-matte-600 dark:bg-surface-elevated dark:text-matte-300">
             <input id="html-mode" type="checkbox" class="h-4 w-4 accent-emerald-500" />
             <span data-i18n="ase.html_mode">Kirim sebagai HTML</span>
           </label>
         </div>
-        <textarea id="body-input" rows="9" class="w-full rounded-xl border border-matte-200 bg-white px-3 py-2 font-mono text-xs text-matte-700 outline-none transition-colors focus:border-emerald-500 dark:border-surface-border dark:bg-surface-elevated dark:text-white"></textarea>
-        <p class="mt-1 text-xs text-matte-400" data-i18n="ase.html_hint">Isi dianggap HTML. Teks biasa tanpa tag otomatis diubah: baris baru jadi &lt;br&gt;.</p>
+
+        <div id="placeholder-chips" class="mb-2 flex flex-wrap items-center gap-1.5">
+          <span class="mr-1 text-[11px] font-bold uppercase tracking-wide text-emerald-700/70 dark:text-emerald-300/70" data-i18n="ase.chip_hint">Klik sisipkan</span>
+          <button type="button" data-placeholder="&#123;&#123;NAMA&#125;&#125;" class="rounded-md border border-emerald-300/70 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300 dark:hover:bg-emerald-900/40">&#123;&#123;NAMA&#125;&#125;</button>
+          <button type="button" data-placeholder="&#123;&#123;EMAIL_PRIBADI&#125;&#125;" class="rounded-md border border-emerald-300/70 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300 dark:hover:bg-emerald-900/40">&#123;&#123;EMAIL_PRIBADI&#125;&#125;</button>
+          <button type="button" data-placeholder="&#123;&#123;EMAIL_DINAS&#125;&#125;" class="rounded-md border border-emerald-300/70 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300 dark:hover:bg-emerald-900/40">&#123;&#123;EMAIL_DINAS&#125;&#125;</button>
+          <button type="button" data-placeholder="&#123;&#123;EMAIL_TUJUAN&#125;&#125;" class="rounded-md border border-emerald-300/70 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300 dark:hover:bg-emerald-900/40">&#123;&#123;EMAIL_TUJUAN&#125;&#125;</button>
+        </div>
+
+        <textarea id="body-input" rows="11" spellcheck="false" class="w-full resize-y rounded-xl border border-emerald-200 bg-white px-3 py-3 font-mono text-xs leading-relaxed text-matte-700 shadow-inner outline-none transition-colors focus:border-emerald-500 dark:border-emerald-800/60 dark:bg-surface-elevated dark:text-white"></textarea>
+        <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-matte-400">
+          <p data-i18n="ase.html_hint">Isi dianggap HTML. Teks biasa tanpa tag otomatis diubah: baris baru jadi &lt;br&gt;.</p>
+          <span id="body-count" class="shrink-0 font-semibold tabular-nums"></span>
+        </div>
+
+        <div class="mt-3 rounded-xl border border-emerald-200/80 bg-white/70 p-3 dark:border-emerald-800/50 dark:bg-surface-elevated/60">
+          <div class="flex flex-wrap items-end gap-2">
+            <div class="min-w-[10rem] flex-1">
+              <label for="body-template" class="mb-1 block text-[11px] font-bold uppercase tracking-wide text-matte-500 dark:text-matte-400" data-i18n="ase.tpl_label">Template pesan</label>
+              <select id="body-template" class="w-full rounded-lg border border-matte-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-matte-700 outline-none transition-colors focus:border-emerald-500 dark:border-surface-border dark:bg-surface-elevated dark:text-white"></select>
+            </div>
+            <div class="min-w-[10rem] flex-1">
+              <label for="template-name" class="mb-1 block text-[11px] font-bold uppercase tracking-wide text-matte-500 dark:text-matte-400" data-i18n="ase.tpl_name">Nama template</label>
+              <input id="template-name" type="text" maxlength="40" autocomplete="off" class="w-full rounded-lg border border-matte-200 bg-white px-2.5 py-1.5 text-xs text-matte-700 outline-none transition-colors focus:border-emerald-500 dark:border-surface-border dark:bg-surface-elevated dark:text-white" placeholder="Reset password Helpdesk" />
+            </div>
+            <div class="flex gap-2">
+              <button type="button" id="template-save" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-emerald-700" data-i18n="ase.tpl_save">Simpan template</button>
+              <button type="button" id="template-delete" class="rounded-lg border border-matte-200 px-3 py-1.5 text-xs font-bold text-matte-500 transition-colors hover:border-rose-300 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-surface-border dark:text-matte-300" data-i18n="ase.tpl_delete">Hapus</button>
+            </div>
+          </div>
+          <p class="mt-1.5 text-[11px] text-matte-400" data-i18n="ase.tpl_hint">Template disimpan di browser ini. Simpan isi email yang sekarang dengan nama sendiri, lalu pilih lagi kapan saja.</p>
+        </div>
+
+        <div class="mt-3">
+          <button type="button" id="preview-toggle" aria-expanded="false" aria-controls="body-preview-wrap" class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 px-2.5 py-1 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-900/30">
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span id="preview-toggle-label" data-i18n="ase.preview_show">Pratinjau email</span>
+          </button>
+          <div id="body-preview-wrap" class="mt-2 hidden">
+            <div class="rounded-xl border border-matte-200 bg-white p-4 dark:border-surface-border">
+              <p class="mb-2 flex flex-wrap items-center gap-1 border-b border-matte-100 pb-1.5 text-[11px] font-bold uppercase tracking-wide text-matte-400 dark:border-surface-border">
+                <span data-i18n="ase.preview_label">Pratinjau</span>
+                <span aria-hidden="true">·</span>
+                <span class="font-mono font-semibold normal-case text-matte-500 dark:text-matte-300"><span id="preview-subject"></span> <span class="text-matte-300 dark:text-matte-500">→</span> <span id="preview-to"></span></span>
+              </p>
+              <div id="body-preview" class="max-w-none break-words whitespace-pre-wrap text-sm leading-relaxed text-matte-700 dark:text-matte-200"></div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div id="send-estimate" class="mb-4 rounded-xl bg-matte-50 p-3 text-xs leading-relaxed text-matte-600 dark:bg-surface-hover dark:text-matte-300"></div>
@@ -185,14 +262,71 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
     const batchInp = document.getElementById('batch-size');
     const delayMinInp = document.getElementById('delay-min');
     const delayMaxInp = document.getElementById('delay-max');
+    const batchGapInp = document.getElementById('batch-gap');
+    const sendStartInp = document.getElementById('send-start');
+    const sendEndInp = document.getElementById('send-end');
+    const limitHoursInp = document.getElementById('limit-hours');
     const subjectInp = document.getElementById('subject-input');
+    const subjectList = document.getElementById('subject-options');
     const bodyInp = document.getElementById('body-input');
     const htmlInp = document.getElementById('html-mode');
+    const chipsWrap = document.getElementById('placeholder-chips');
+    const bodyCount = document.getElementById('body-count');
+    const bodyTemplateSel = document.getElementById('body-template');
+    const templateNameInp = document.getElementById('template-name');
+    const templateSaveBtn = document.getElementById('template-save');
+    const templateDeleteBtn = document.getElementById('template-delete');
+    const previewToggleBtn = document.getElementById('preview-toggle');
+    const previewToggleLabel = document.getElementById('preview-toggle-label');
+    const previewWrap = document.getElementById('body-preview-wrap');
+    const previewSubject = document.getElementById('preview-subject');
+    const previewTo = document.getElementById('preview-to');
+    const previewOut = document.getElementById('body-preview');
     const estimateOut = document.getElementById('send-estimate');
     const codeOut = document.getElementById('code-output');
     const copyBtn = document.getElementById('copy-btn');
     const copyResetBtn = document.getElementById('copy-reset-btn');
     const downloadBtn = document.getElementById('download-btn');
+
+    // Subjek: daftar pilihan disimpan di localStorage. Preset tetap muncul
+    // walau daftar kosong, dan subjek yang diketik user ditambahkan otomatis.
+    const SUBJECT_KEY = 'ase_subjects';
+    const SUBJECT_LAST_KEY = 'ase_subject_last';
+    const SUBJECT_PRESETS = [
+      'Konfirmasi Reset Password Email Dinas',
+      'Konfirmasi Reset Password Email Dinas - Helpdesk Pusdatin Kemenimipas',
+    ];
+    const SUBJECT_MAX = 12;
+
+    function loadSubjects() {
+      let saved = [];
+      try {
+        const raw = JSON.parse(localStorage.getItem(SUBJECT_KEY) || '[]');
+        if (Array.isArray(raw)) saved = raw.filter((s) => typeof s === 'string' && s.trim());
+      } catch { /* localStorage rusak/diblokir — pakai preset saja */ }
+      return [...new Set([...saved, ...SUBJECT_PRESETS])].slice(0, SUBJECT_MAX);
+    }
+
+    function renderSubjectOptions() {
+      subjectList.textContent = '';
+      loadSubjects().forEach((s) => {
+        const opt = document.createElement('option');
+        opt.value = s;
+        subjectList.appendChild(opt);
+      });
+    }
+
+    // Simpan subjek terpilih/terketik; dipanggil saat change, blur, dan sebelum build.
+    function rememberSubject() {
+      const val = subjectInp.value.trim();
+      if (!val) return;
+      const next = [val, ...loadSubjects().filter((s) => s !== val)].slice(0, SUBJECT_MAX);
+      try {
+        localStorage.setItem(SUBJECT_KEY, JSON.stringify(next));
+        localStorage.setItem(SUBJECT_LAST_KEY, val);
+      } catch { /* mode privat — cukup sesi ini */ }
+      renderSubjectOptions();
+    }
 
     const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
     const FREE_MAIL = [
@@ -237,6 +371,122 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
 
     function toast(msg, type) {
       window.showToast?.(window._tToast ? window._tToast(msg) : msg, type);
+    }
+
+    // --- Template isi email (localStorage) ---
+    const BODY_TPL_KEY = 'ase_body_templates';
+    const BODY_TPL_MAX = 15;
+    const BODY_TPL_DEFAULT = '__default';
+
+    function loadTemplates() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(BODY_TPL_KEY) || '[]');
+        if (!Array.isArray(raw)) return [];
+        return raw
+          .filter((x) => x && typeof x.name === 'string' && x.name.trim() && typeof x.body === 'string')
+          .map((x) => ({ name: x.name.trim().slice(0, 40), body: x.body, html: Boolean(x.html) }))
+          .slice(0, BODY_TPL_MAX);
+      } catch {
+        return [];
+      }
+    }
+
+    function saveTemplates(list) {
+      try {
+        localStorage.setItem(BODY_TPL_KEY, JSON.stringify(list));
+      } catch { /* mode privat — template hanya berlaku sesi ini */ }
+    }
+
+    function renderTemplateOptions() {
+      const current = bodyTemplateSel.value;
+      bodyTemplateSel.textContent = '';
+      const def = document.createElement('option');
+      def.value = BODY_TPL_DEFAULT;
+      def.textContent = t('ase.tpl_default', 'Isi contoh default');
+      bodyTemplateSel.appendChild(def);
+      loadTemplates().forEach((tpl) => {
+        const opt = document.createElement('option');
+        opt.value = tpl.name;
+        opt.textContent = tpl.name;
+        bodyTemplateSel.appendChild(opt);
+      });
+      const exists = [...bodyTemplateSel.options].some((o) => o.value === current);
+      bodyTemplateSel.value = exists ? current : BODY_TPL_DEFAULT;
+      templateDeleteBtn.disabled = bodyTemplateSel.value === BODY_TPL_DEFAULT;
+    }
+
+    function applyTemplate(name) {
+      if (name === BODY_TPL_DEFAULT) {
+        bodyInp.value = DEFAULT_BODY;
+        htmlInp.checked = false;
+        templateNameInp.value = '';
+      } else {
+        const tpl = loadTemplates().find((x) => x.name === name);
+        if (!tpl) return;
+        bodyInp.value = tpl.body;
+        htmlInp.checked = tpl.html;
+        templateNameInp.value = tpl.name;
+      }
+      update();
+    }
+
+    function storeTemplate() {
+      const name = templateNameInp.value.trim().slice(0, 40);
+      if (!name) {
+        toast(t('ase.tpl_toast_name', 'Isi nama template dulu.'), 'warning');
+        templateNameInp.focus();
+        return;
+      }
+      const list = loadTemplates().filter((x) => x.name !== name);
+      list.unshift({ name, body: bodyInp.value, html: htmlInp.checked });
+      saveTemplates(list.slice(0, BODY_TPL_MAX));
+      bodyTemplateSel.value = name;
+      renderTemplateOptions();
+      bodyTemplateSel.value = name;
+      toast(t('ase.tpl_toast_saved', 'Template "{name}" disimpan.').replace('{name}', name), 'success');
+    }
+
+    function removeTemplate() {
+      const name = bodyTemplateSel.value;
+      if (name === BODY_TPL_DEFAULT) return;
+      saveTemplates(loadTemplates().filter((x) => x.name !== name));
+      bodyTemplateSel.value = BODY_TPL_DEFAULT;
+      renderTemplateOptions();
+      templateNameInp.value = '';
+      toast(t('ase.tpl_toast_deleted', 'Template "{name}" dihapus.').replace('{name}', name), 'info');
+    }
+
+    // --- Pratinjau isi email (pakai data baris pertama yang siap kirim) ---
+    function fillPlaceholders(text, pair) {
+      const map = {
+        EMAIL_DINAS: pair?.dinas || '-',
+        EMAIL_PRIBADI: pair?.pribadi || '-',
+        NAMA: pair?.nama || '-',
+        EMAIL_TUJUAN: pair?.target || '-',
+      };
+      return text.replace(/\{\{(EMAIL_DINAS|EMAIL_PRIBADI|NAMA|EMAIL_TUJUAN)\}\}/g, (_, key) => map[key]);
+    }
+
+    function renderBodyPreview(pairs) {
+      const pair = pairs.find((it) => it.valid && it.target) || null;
+      const text = fillPlaceholders(bodyInp.value, pair);
+      previewSubject.textContent = subjectInp.value.trim() || 'Tanpa subjek';
+      previewTo.textContent = pair ? pair.target : '';
+      bodyPreviewSet(text);
+    }
+
+    function bodyPreviewSet(text) {
+      if (htmlInp.checked) {
+        previewOut.textContent = '';
+        previewOut.innerHTML = text;
+      } else {
+        previewOut.innerHTML = esc(text).replace(/\r?\n/g, '<br>');
+      }
+    }
+
+    function updateBodyMeta(pairs) {
+      bodyCount.textContent = t('ase.char_count', '{n} karakter').replace('{n}', String(bodyInp.value.length));
+      if (!previewWrap.classList.contains('hidden')) renderBodyPreview(pairs);
     }
 
     // Karakter tak terlihat (zero-width space, BOM, soft hyphen) dan NBSP sering ikut
@@ -442,6 +692,11 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
       let maxSec = Math.max(1, Math.min(120, Math.round(Number(delayMaxInp.value) || 10)));
       if (maxSec < minSec) maxSec = minSec;
       const targetMode = TARGET_MODES.includes(targetInp.value) ? targetInp.value : 'pribadi-fallback';
+      const batchGap = Math.max(1, Math.min(1440, Math.round(Number(batchGapInp.value) || 10)));
+      let sendStart = Math.max(0, Math.min(23, Math.round(Number(sendStartInp.value) || 8)));
+      let sendEnd = Math.max(1, Math.min(24, Math.round(Number(sendEndInp.value) || 17)));
+      if (sendEnd <= sendStart) sendEnd = sendStart + 1;
+      const limitHours = !!limitHoursInp.checked;
       return {
         batch,
         minMs: minSec * 1000,
@@ -452,6 +707,10 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
         subject: subjectInp.value.trim() || 'Tanpa subjek',
         body: bodyInp.value,
         html: htmlInp.checked,
+        batchGap,
+        sendStart,
+        sendEnd,
+        limitHours,
       };
     }
 
@@ -537,7 +796,7 @@ import ToolPageHeader from '../../components/ToolPageHeader.astro';
 
       return `/**
  * Generator Script Email Batch — dibuat di browser lewat Tools MasAul.
- * Versi skrip: v3 · 2026-12-09 — kalau baris ini tidak ada di editor, kodenya masih lama.
+ * Versi skrip: v4 · 2026-12-12 — kalau baris ini tidak ada di editor, kodenya masih lama.
  * Saat Run, baris pertama log menampilkan "Versi skrip: ..." sebagai penanda.
  * Tidak ada data yang dikirim ke server: daftar di bawah berasal dari yang kamu tempel.
  *
@@ -588,13 +847,16 @@ const TARGET_MODE = ${JSON.stringify(cfg.targetMode)};
 const BATAS_BATCH = ${cfg.batch};
 const JEDA_MIN_MS = ${cfg.minMs};           // jeda acak antar email
 const JEDA_MAKS_MS = ${cfg.maxMs};
+const JEDA_ANTAR_BATCH_MENIT = ${cfg.batchGap};
+const JAM_KIRIM_MULAI = ${cfg.limitHours ? cfg.sendStart : -1};
+const JAM_KIRIM_SELESAI = ${cfg.limitHours ? cfg.sendEnd : -1};
 // Berhenti rapi sebelum Apps Script memotong eksekusi (batas 6 menit).
 const BATAS_WAKTU_MS = 4 * 60 * 1000;
 
 const PROP_RIWAYAT = 'TERKIRIM';
 // Penanda versi: muncul di baris pertama log saat Run. Kalau log tidak menampilkan
 // baris ini, kode yang jalan di Apps Script masih versi lama — tempel ulang.
-const VERSI_SKRIP = 'v3 · 2026-12-09';
+const VERSI_SKRIP = 'v4 · 2026-12-12';
 
 function pilihTujuan(item) {
   // Baris kosong / entri rusak di DATA_PENERIMA jangan bikin seluruh run mati.
@@ -672,7 +934,40 @@ function daftarUnik() {
   return Object.keys(map);
 }
 
+function dalamJamKirim() {
+  if (JAM_KIRIM_MULAI < 0) return true;
+  const jam = new Date().getHours();
+  return jam >= JAM_KIRIM_MULAI && jam < JAM_KIRIM_SELESAI;
+}
+
+function jadwalBerikutnya() {
+  const now = new Date();
+  if (JAM_KIRIM_MULAI < 0) return now;
+  const jam = now.getHours();
+  if (jam < JAM_KIRIM_MULAI) {
+    const d = new Date(now); d.setHours(JAM_KIRIM_MULAI, 0, 0, 0); return d;
+  }
+  if (jam >= JAM_KIRIM_SELESAI) {
+    const d = new Date(now); d.setDate(d.getDate() + 1); d.setHours(JAM_KIRIM_MULAI, 0, 0, 0); return d;
+  }
+  return now;
+}
+
+function intervalTriggerMenit() {
+  const m = JEDA_ANTAR_BATCH_MENIT;
+  const allowed = [1, 5, 10, 15, 30];
+  for (let i = 0; i < allowed.length; i++) if (m <= allowed[i]) return allowed[i];
+  return 30;
+}
+
 function kirimEmailBatch() {
+  if (!dalamJamKirim()) {
+    const next = jadwalBerikutnya();
+    Logger.log('Di luar jam kirim (' + JAM_KIRIM_MULAI + '-' + JAM_KIRIM_SELESAI + '). Jadwal ulang ke ' + next);
+    hapusTriggerOtomatis();
+    ScriptApp.newTrigger('kirimEmailBatch').timeBased().at(next).create();
+    return;
+  }
   Logger.log('Versi skrip: ' + VERSI_SKRIP + ' · data: ' + DATA_PENERIMA.length +
     ' baris' + (Array.isArray(DATA_MENTAH) ? ' (mentah ' + DATA_MENTAH.length + ')' : '') + '.');
 
@@ -758,6 +1053,8 @@ function kirimEmailBatch() {
     Logger.log('Masih ada ' + (unik - sudahTerkirim.size) + ' alamat. Jalankan lagi atau pasangTriggerOtomatis().');
   } else {
     Logger.log('Semua alamat unik sudah terkirim.');
+    hapusTriggerOtomatis();
+    Logger.log('Trigger otomatis dihapus karena pengiriman selesai.');
   }
 
   // Run 0 email HARUS kelihatan gagal, bukan "Completed" tanpa jejak. Dulu kasus
@@ -813,11 +1110,11 @@ function cekData() {
   Logger.log('Tujuan baris 1 untuk mode ' + TARGET_MODE + ': "' + pilihTujuan(DATA_PENERIMA[0]) + '"');
 }
 
-// Jalankan sekali: skrip lanjut otomatis tiap 15 menit sampai semua alamat terkirim.
+// Jalankan sekali: skrip lanjut otomatis tiap JEDA_ANTAR_BATCH_MENIT menit sampai semua alamat terkirim.
 function pasangTriggerOtomatis() {
   hapusTriggerOtomatis();
-  ScriptApp.newTrigger('kirimEmailBatch').timeBased().everyMinutes(15).create();
-  Logger.log('Trigger 15 menit dipasang — batch berikutnya jalan otomatis.');
+  ScriptApp.newTrigger('kirimEmailBatch').timeBased().everyMinutes(intervalTriggerMenit()).create();
+  Logger.log('Trigger tiap ' + intervalTriggerMenit() + ' menit dipasang — batch berikutnya jalan otomatis.');
 }
 
 function hapusTriggerOtomatis() {
@@ -864,6 +1161,7 @@ function resetRiwayatKirim() {
 
       renderPreview(pairs);
       renderEstimate(pairs, cfg);
+      updateBodyMeta(pairs);
       codeOut.textContent = buildScript(pairs, cfg);
     }
 
@@ -907,11 +1205,45 @@ function resetRiwayatKirim() {
       if (testMode) testEmailInp.focus();
     });
 
-    [pribadiInp, dinasInp, namaInp, targetInp, testEmailInp, batchInp, delayMinInp, delayMaxInp, subjectInp, bodyInp, htmlInp]
+    [pribadiInp, dinasInp, namaInp, targetInp, testEmailInp, batchInp, delayMinInp, delayMaxInp, batchGapInp, sendStartInp, sendEndInp, limitHoursInp, subjectInp, bodyInp, htmlInp]
       .forEach((el) => {
         el.addEventListener('input', update);
         el.addEventListener('change', update);
       });
+
+    subjectInp.addEventListener('change', rememberSubject);
+    subjectInp.addEventListener('blur', rememberSubject);
+
+    bodyTemplateSel.addEventListener('change', () => applyTemplate(bodyTemplateSel.value));
+    templateSaveBtn.addEventListener('click', storeTemplate);
+    templateDeleteBtn.addEventListener('click', removeTemplate);
+    templateNameInp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        storeTemplate();
+      }
+    });
+
+    chipsWrap.querySelectorAll('[data-placeholder]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const token = btn.dataset.placeholder || '';
+        const start = bodyInp.selectionStart ?? bodyInp.value.length;
+        const end = bodyInp.selectionEnd ?? start;
+        bodyInp.value = bodyInp.value.slice(0, start) + token + bodyInp.value.slice(end);
+        bodyInp.focus();
+        bodyInp.selectionStart = bodyInp.selectionEnd = start + token.length;
+        update();
+      });
+    });
+
+    previewToggleBtn.addEventListener('click', () => {
+      const hidden = previewWrap.classList.toggle('hidden');
+      previewToggleBtn.setAttribute('aria-expanded', String(!hidden));
+      previewToggleLabel.textContent = hidden
+        ? t('ase.preview_show', 'Pratinjau email')
+        : t('ase.preview_hide', 'Sembunyikan pratinjau');
+      if (!hidden) update();
+    });
 
     copyBtn.addEventListener('click', () => {
       copyText(codeOut.textContent || '', t('ase.toast_copied', 'Kode disalin — tempel di Apps Script.'));
@@ -931,7 +1263,14 @@ function resetRiwayatKirim() {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
 
-    // Nilai awal: body default + contoh kecil biar tabel tidak kosong.
+    // Nilai awal: subjek terakhir (kalau ada), body default, dan contoh kecil.
+    try {
+      const lastSubject = localStorage.getItem(SUBJECT_LAST_KEY);
+      if (lastSubject) subjectInp.value = lastSubject;
+    } catch { /* localStorage tidak tersedia */ }
+    renderSubjectOptions();
+    renderTemplateOptions();
+
     if (!bodyInp.value) bodyInp.value = DEFAULT_BODY;
     if (!pribadiInp.value && !dinasInp.value) {
       namaInp.value = ['Budi Santoso', 'Siti Aminah'].join('\n');
